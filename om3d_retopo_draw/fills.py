@@ -277,3 +277,92 @@ def resample(pts, count, closed):
         f = (d - cum[j]) / seg if seg > 0.0 else 0.0
         out.append(pts[j].lerp(pts[j + 1], min(max(f, 0.0), 1.0)))
     return out
+
+
+# ---------------------------------------------------------------- preview shapes
+# What Grid Fill, Bridge and Pen will build, as world-space points. They need the
+# reference only through two functions the caller passes in: snap(point) -> the nearest
+# point on the surface, and normal(point) -> the surface normal there.
+
+def grid_points(cos, span, offset, snap, passes=12):
+    """Grid Fill over a closed border. Returns (grid, pts): grid is coons_grid()'s layout
+    (an int for a border point, a Vector for a new one) with the new points relaxed and
+    snapped; pts is the same grid with every entry as a position."""
+    grid = coons_grid(cos, span, offset)
+    pts = [[cos[e] if isinstance(e, int) else snap(e) for e in col] for col in grid]
+    # relax the interior so it spreads evenly instead of following the raw blend
+    su, tv = len(pts) - 1, len(pts[0]) - 1
+    for _ in range(passes):
+        nxt = [col[:] for col in pts]
+        for u in range(1, su):
+            for v in range(1, tv):
+                avg = (pts[u - 1][v] + pts[u + 1][v] + pts[u][v - 1] + pts[u][v + 1]) * 0.25
+                nxt[u][v] = snap(avg)
+        pts = nxt
+    for ci, col in enumerate(grid):
+        for vi, e in enumerate(col):
+            if not isinstance(e, int):
+                col[vi] = pts[ci][vi]
+    return grid, pts
+
+
+def bridge_rows(A, B, rows, snap):
+    """Rows of points from edge A to edge B (same length): A, rows - 1 new rows laid on
+    the surface, then B."""
+    out = [A]
+    for j in range(1, rows):
+        f = j / rows
+        out.append([snap(x.lerp(y, f)) for x, y in zip(A, B)])
+    out.append(B)
+    return out
+
+
+def pen_samples(ctrl, closed, segments, snap, normal, steps=12):
+    """A pen stroke through its control points, cut into even segments on the surface.
+    Returns (curve, samples, spacing, side): the dense curve, the segment points, the
+    distance between them, and at each point the unit direction across the stroke
+    (along the surface)."""
+    curve = [snap(x) for x in catmull_rom(ctrl, closed, steps)]
+    samples = [snap(x) for x in resample(curve, segments if closed else segments + 1, closed)]
+    spacing = polyline_length(samples, closed) / max(segments, 1)
+    m = len(samples)
+    side = []
+    for i, s in enumerate(samples):
+        if closed:
+            tng = samples[(i + 1) % m] - samples[(i - 1) % m]
+        else:
+            tng = samples[min(i + 1, m - 1)] - samples[max(i - 1, 0)]
+        sv = tng.cross(normal(s))
+        side.append(sv.normalized() if sv.length > 1e-12 else Vector())
+    return curve, samples, spacing, side
+
+
+def pen_rings(samples, side, closed, rings, width, mode, sign, snap):
+    """Rows of points for a pen stroke with `rings` rings of quads.
+
+    mode: "CENTER" spreads the rings to both sides of the stroke, "IN" and "OUT" put
+    them all on one side. sign (1.0 or -1.0) says which way `side` points for "IN".
+    Inner rings of a closed loop are narrowed when they would cross its middle.
+    Returns (rows, capped): rows[0] is the stroke itself unless mode is "CENTER"."""
+    m = len(samples)
+    w = width
+    capped = False
+    if closed and rings > 0 and mode != "OUT":
+        centre = sum(samples, Vector()) / m
+        radius = sum((s - centre).length for s in samples) / m
+        inward = rings * w if mode == "IN" else rings * w / 2
+        if inward > 0.7 * radius > 0:
+            w *= 0.7 * radius / inward
+            capped = True
+    if rings == 0:
+        return [samples], capped
+    rows = []
+    for r in range(rings + 1):
+        if mode == "CENTER":
+            off = (r - rings / 2) * w * sign
+        elif mode == "IN":
+            off = r * w * sign
+        else:
+            off = -r * w * sign
+        rows.append([snap(s + sv * off) if off else s for s, sv in zip(samples, side)])
+    return rows, capped

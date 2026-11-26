@@ -23,7 +23,7 @@ NAV_EVENTS = {
 MOVE_EVENTS = {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}
 MOD_KEYS = {"LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL",
             "LEFT_ALT", "RIGHT_ALT", "OSKEY"}
-DRAG_THRESHOLD = 4.0  # px
+from .constants import DRAG_THRESHOLD
 
 
 def ext_key_name(settings):

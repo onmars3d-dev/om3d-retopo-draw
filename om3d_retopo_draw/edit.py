@@ -5,7 +5,7 @@ import bmesh
 from . import core
 from . import draw
 
-DRAG_THRESHOLD = 4.0  # px
+from .constants import DRAG_THRESHOLD
 
 
 class TopoEditMixin:

@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Grid Fill, Bridge and Pen Loops for the Retopo Draw modal (mixed into the operator)."""
-from mathutils import Vector
 
 from . import core
 from . import fills
@@ -265,21 +264,7 @@ class TopoToolsMixin:
         g = self.grid
         loop = g["loop"]
         cos = [self._to_world(v) for v in loop]
-        grid = fills.coons_grid(cos, g["span"], g["offset"])
-        pts = [[cos[e] if isinstance(e, int) else self._snap(e) for e in col] for col in grid]
-        # relax the interior so it spreads evenly instead of following the raw blend
-        su, tv = len(pts) - 1, len(pts[0]) - 1
-        for _ in range(12):
-            nxt = [col[:] for col in pts]
-            for u in range(1, su):
-                for v in range(1, tv):
-                    avg = (pts[u - 1][v] + pts[u + 1][v] + pts[u][v - 1] + pts[u][v + 1]) * 0.25
-                    nxt[u][v] = self._snap(avg)
-            pts = nxt
-        for ci, col in enumerate(grid):
-            for vi, e in enumerate(col):
-                if not isinstance(e, int):
-                    col[vi] = pts[ci][vi]
+        grid, pts = fills.grid_points(cos, g["span"], g["offset"], self._snap)
         g["grid"] = grid
         segs = []
         s, t = len(pts) - 1, len(pts[0]) - 1
@@ -380,13 +365,7 @@ class TopoToolsMixin:
         br = self.bridge
         A = [self._to_world(v) for v in br["a"]]
         B = [self._to_world(v) for v in br["b"]]
-        R = br["rows"]
-        rows = [A]
-        for j in range(1, R):
-            f = j / R
-            rows.append([self._snap(x.lerp(y, f)) for x, y in zip(A, B)])
-        rows.append(B)
-        return rows
+        return fills.bridge_rows(A, B, br["rows"], self._snap)
 
     def _bridge_update(self):
         br = self.bridge
@@ -460,50 +439,21 @@ class TopoToolsMixin:
     def _pen_update(self):
         p = self.pen
         ctrl, closed = p["ctrl"], p["closed"]
-        dense = [self._snap(x) for x in fills.catmull_rom(ctrl, closed, PEN_STEPS)]
-        p["curve"] = dense
         seg = p["segments"]
-        samples = [self._snap(x) for x in fills.resample(dense, seg if closed else seg + 1, closed)]
-        spacing = fills.polyline_length(samples, closed) / max(seg, 1)
+        p["curve"], samples, spacing, side = fills.pen_samples(
+            ctrl, closed, seg, self._snap, self._surface_normal, PEN_STEPS)
         if p["ring_w"] is None:
             p["ring_w"] = spacing
         m = len(samples)
-        side = []
-        for i, s in enumerate(samples):
-            if closed:
-                tng = samples[(i + 1) % m] - samples[(i - 1) % m]
-            else:
-                tng = samples[min(i + 1, m - 1)] - samples[max(i - 1, 0)]
-            sv = tng.cross(self._surface_normal(s))
-            side.append(sv.normalized() if sv.length > 1e-12 else Vector())
+        # which way is "inside" depends on the view: test a point just off the loop
         sgn = 1.0
         if closed:
             poly = [self._screen(s) for s in samples]
             q = self._screen(samples[0] + side[0] * spacing * 0.25)
             if None not in poly and q is not None and not core.point_in_poly(q, poly):
                 sgn = -1.0
-        R, w, mode = p["rings"], p["ring_w"], p["side"]
-        capped = False
-        if closed and R > 0 and mode != "OUT":
-            # keep inner rings from crossing the middle of the loop
-            centre = sum(samples, Vector()) / m
-            radius = sum((s - centre).length for s in samples) / m
-            inward = R * w if mode == "IN" else R * w / 2
-            if inward > 0.7 * radius > 0:
-                w *= 0.7 * radius / inward
-                capped = True
-        if R == 0:
-            rows = [samples]
-        else:
-            rows = []
-            for r in range(R + 1):
-                if mode == "CENTER":
-                    off = (r - R / 2) * w * sgn
-                elif mode == "IN":
-                    off = r * w * sgn
-                else:
-                    off = -r * w * sgn
-                rows.append([self._snap(s + sv * off) if off else s for s, sv in zip(samples, side)])
+        R, mode = p["rings"], p["side"]
+        rows, capped = fills.pen_rings(samples, side, closed, R, p["ring_w"], mode, sgn, self._snap)
         p["rows"] = rows
         segs = []
         for r in rows:

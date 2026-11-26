@@ -11,7 +11,7 @@ from mathutils import Vector
 
 from . import draw
 
-RETOPO_TAG = "om3d_retopo"
+from .constants import RETOPO_TAG
 
 _state = {"dirty": set(), "geo": {}, "views": {}, "handle": None, "err": None, "all_dirty": True}
 

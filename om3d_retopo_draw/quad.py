@@ -6,7 +6,7 @@ from mathutils import Vector
 from . import core
 from . import fills
 
-DRAG_THRESHOLD = 4.0  # px
+from .constants import DRAG_THRESHOLD
 QUAD_STATES = {"CS_EDGE", "DEL_DRAG", "STRIP_STROKE"}
 
 

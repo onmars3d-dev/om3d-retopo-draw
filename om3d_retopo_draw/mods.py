@@ -7,7 +7,7 @@ MIRROR = "OM3D Mirror"
 OFFSET = "OM3D Offset"
 
 
-RETOPO_TAG = "om3d_retopo"  # same tag conform.py sets on meshes Retopo Draw has worked on
+from .constants import RETOPO_TAG
 
 
 def retopo_object(context):

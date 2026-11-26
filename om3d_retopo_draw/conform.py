@@ -17,7 +17,7 @@ import json
 import bpy
 from . import surface
 
-RETOPO_TAG = "om3d_retopo"
+from .constants import RETOPO_TAG
 SNAP_KEYS = ("use_snap", "snap_elements", "use_snap_self", "use_snap_edit", "use_snap_nonedit",
              "use_snap_selectable", "use_snap_translate", "use_snap_rotate", "use_snap_scale",
              "use_snap_project")
