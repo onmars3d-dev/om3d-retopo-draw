@@ -15,8 +15,7 @@ import bmesh
 import json
 
 import bpy
-from mathutils import Vector
-from mathutils.bvhtree import BVHTree
+from . import surface
 
 RETOPO_TAG = "om3d_retopo"
 SNAP_KEYS = ("use_snap", "snap_elements", "use_snap_self", "use_snap_edit", "use_snap_nonedit",
@@ -29,8 +28,6 @@ _state = {
     "edit_obj": None,    # name of the object in Edit Mode at the last update
     "snap_saved": None,  # the user's own snapping settings, restored when conform lets go
     "busy": False,
-    "bvh": None,
-    "bvh_key": None,
 }
 
 
@@ -63,58 +60,12 @@ def _other_modal_running(context):
     return False
 
 
-def _bvh(context, ref):
-    key = (ref.name, ref.data.name, len(ref.data.polygons),
-           tuple(round(x, 6) for row in ref.matrix_world for x in row))
-    if _state["bvh_key"] != key or _state["bvh"] is None:
-        _state["bvh"] = BVHTree.FromObject(ref, context.evaluated_depsgraph_get())
-        _state["bvh_key"] = key
-    return _state["bvh"]
-
-
-def _eps(ref):
-    bb = [Vector(c) for c in ref.bound_box]
-    return max((bb[6] - bb[0]).length * 1e-4, 1e-7)
-
-
 def _key(co):
     return (round(co.x, 5), round(co.y, 5), round(co.z, 5))
 
 
-class _Snapper:
-    """Snap a world point onto the reference, keeping mirror-seam verts on the seam."""
-
-    def __init__(self, context, s, obj):
-        ref = s.reference
-        self.bvh = _bvh(context, ref)
-        self.ref_mw = ref.matrix_world.copy()
-        self.ref_inv = self.ref_mw.inverted_safe()
-        self.mw = obj.matrix_world.copy()
-        self.inv = self.mw.inverted_safe()
-        self.eps = _eps(ref)
-        self.axis = {"X": 0, "Y": 1, "Z": 2}[s.mirror_axis] if s.mirror else None
-
-    def dist(self, co_local):
-        loc, _n, _i, d = self.bvh.find_nearest(self.ref_inv @ (self.mw @ co_local))
-        return loc, d
-
-    def snap(self, co_local):
-        r = self.ref_inv @ (self.mw @ co_local)
-        on_seam = self.axis is not None and abs(r[self.axis]) <= self.eps
-        loc, _n, _i, _d = self.bvh.find_nearest(r)
-        if loc is None:
-            return co_local
-        if on_seam:
-            for _ in range(3):  # settle onto the surface while staying on the seam
-                loc = loc.copy()
-                loc[self.axis] = 0.0
-                nxt, _n, _i, _d = self.bvh.find_nearest(loc)
-                if nxt is None:
-                    break
-                loc = nxt
-            loc = loc.copy()
-            loc[self.axis] = 0.0
-        return self.inv @ (self.ref_mw @ loc)
+def _axis(s):
+    return {"X": 0, "Y": 1, "Z": 2}[s.mirror_axis] if s.mirror else None
 
 
 def conform_verts(context, obj, verts, s=None, respect_baseline=False):
@@ -122,18 +73,28 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     s = s or _settings(context)
     if s is None or s.reference is None:
         return 0
-    sn = _Snapper(context, s, obj)
+    sf = surface.get(context, s.reference)
+    axis = _axis(s)
+    mw = obj.matrix_world.copy()
+    inv = mw.inverted_safe()
     exempt = _state["baseline"].get(obj.name, set()) if respect_baseline else set()
     moved = 0
     for v in verts:
         if not v.is_valid or v.hide:
             continue
-        loc, d = sn.dist(v.co)
-        if loc is None or d <= sn.eps:
+        world = mw @ v.co
+        loc, d = sf.nearest(world)
+        if loc is None or d <= sf.conform_eps:
             continue
         if exempt and _key(v.co) in exempt:
             continue
-        v.co = sn.snap(v.co)
+        target = sf.snap_keep_seam(world, axis)
+        # A vert held on the centre line can't always reach the surface. Once it is as
+        # close as it gets, leave it: reporting it as moved would start another pass,
+        # and another, for as long as the mesh is in Edit Mode.
+        if sf.local_distance(world, target) <= sf.conform_eps * 0.01:
+            continue
+        v.co = inv @ target
         moved += 1
     return moved
 
@@ -144,11 +105,12 @@ def _make_baseline(context, obj, s):
         bm = bmesh.from_edit_mesh(obj.data)
     except Exception:
         return
-    sn = _Snapper(context, s, obj)
+    sf = surface.get(context, s.reference)
+    mw = obj.matrix_world.copy()
     base = set()
     for v in bm.verts:
-        loc, d = sn.dist(v.co)
-        if loc is None or d > sn.eps:
+        loc, d = sf.nearest(mw @ v.co)
+        if loc is None or d > sf.conform_eps:
             base.add(_key(v.co))
     _state["baseline"][obj.name] = base
 
@@ -244,8 +206,21 @@ def _pass():
     return None
 
 
+def _watch_reference(context, depsgraph):
+    """The reference changed shape (a sculpt stroke, an edit): its tree is out of date."""
+    s = _settings(context)
+    ref = s.reference if s is not None else None
+    if ref is None:
+        return
+    for u in depsgraph.updates:
+        if u.is_updated_geometry and u.id.original in (ref, ref.data):
+            surface.forget()
+            return
+
+
 @bpy.app.handlers.persistent
 def on_depsgraph(scene, depsgraph):
+    _watch_reference(bpy.context, depsgraph)
     if _state["busy"]:
         return
     context = bpy.context
@@ -284,8 +259,7 @@ def reset_state():
     _state["edit_obj"] = None
     _state["snap_saved"] = None   # the new file's own stored copy (if any) is picked up later
     _state["busy"] = False
-    _state["bvh"] = None
-    _state["bvh_key"] = None
+    surface.forget()
 
 
 def register():

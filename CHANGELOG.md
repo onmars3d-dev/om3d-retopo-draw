@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Live Conform follows a reference that was sculpted or edited. Before, a reshaped reference with the same face count kept the old shape until the file was reloaded.
+- Live Conform with Mirror no longer re-runs forever on a centre-line vert that can't reach the surface (a reference with a gap at its centre line, or one that sits off centre). It could re-check the whole mesh about 20 times a second while in Edit Mode.
+- Internal: snapping, surface normals, ray hits, the mirror plane and their tolerances now live in `surface.py`, shared by the drawing tool and Live Conform (one BVH tree instead of two). The tolerances themselves are unchanged.
+
 ## 0.8.5
 - Mirror and Surface Offset only add their modifiers to a mesh Retopo Draw has worked on. Before, changing them with an unrelated mesh active put the modifiers on that mesh.
 - Retopo Draw never draws into a linked duplicate of the reference (which shares its mesh) or into linked library data. It makes a new retopo mesh instead.

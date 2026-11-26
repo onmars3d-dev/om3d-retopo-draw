@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirror and Surface Offset modifiers on the retopo mesh."""
 import bpy
-from mathutils import Vector
+from . import surface
 
 MIRROR = "OM3D Mirror"
 OFFSET = "OM3D Offset"
@@ -45,8 +45,7 @@ def sync(context, obj=None):
         m.mirror_object = ref
         m.use_clip = True
         m.use_mirror_merge = True
-        bb = [Vector(c) for c in ref.bound_box]
-        m.merge_threshold = max((bb[6] - bb[0]).length * 1e-4, 1e-6)
+        m.merge_threshold = surface.mirror_merge_threshold(ref)
         m.show_in_editmode = True
         m.show_on_cage = False
         _move_to(obj, m, 0)

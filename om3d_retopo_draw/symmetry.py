@@ -14,9 +14,7 @@ class TopoSymmetryMixin:
     # The plane is the reference object's local X (Y, Z) = 0 plane, the same one
     # the Mirror modifier uses (its mirror object is the reference).
     def _mirror_init(self):
-        bb = [Vector(c) for c in self.ref.bound_box]
-        diag = (bb[6] - bb[0]).length or 1.0
-        self._plane_eps = diag * 1e-5
+        self._plane_eps = self.surface.seam_eps
         self.mirror_ghost_tris = []
         self.mirror_ghost_edges = []
 
@@ -27,17 +25,13 @@ class TopoSymmetryMixin:
         return AXES[self.settings.mirror_axis]
 
     def _plane_coord(self, world):
-        return (self.ref_inv @ world)[self._axis()]
+        return self.surface.plane_coord(world, self._axis())
 
     def _to_plane(self, world):
-        w = self.ref_inv @ world
-        w[self._axis()] = 0.0
-        return self.ref_mw @ w
+        return self.surface.to_plane(world, self._axis())
 
     def _reflect(self, world):
-        w = self.ref_inv @ world
-        w[self._axis()] = -w[self._axis()]
-        return self.ref_mw @ w
+        return self.surface.reflect(world, self._axis())
 
     def _on_plane(self, v):
         return abs(self._plane_coord(self._to_world(v))) <= self._plane_eps
@@ -52,40 +46,14 @@ class TopoSymmetryMixin:
 
     def _snap_in_plane(self, world):
         """Surface point on the mirror plane near `world` (a point on the plane)."""
-        p = self._to_plane(world)
-        a = self._axis()
-        e = Vector((0.0, 0.0, 0.0))
-        e[a] = 1.0
-        nw = (self.ref_nmat @ e).normalized()
+        return self.surface.snap_in_plane(world, self._axis(), self._view_dir)
+
+    def _view_dir(self, world):
+        """Direction the viewer looks along at a world point."""
         if self.rv3d.is_perspective:
             eye = self.rv3d.view_matrix.inverted().translation
-            d = (p - eye).normalized()
-        else:
-            d = (self.rv3d.view_rotation @ Vector((0.0, 0.0, -1.0))).normalized()
-        dp = d - nw * d.dot(nw)
-        if dp.length < 1e-4:
-            dp = -(self._surface_normal(p) - nw * self._surface_normal(p).dot(nw))
-        if dp.length < 1e-6:
-            return p
-        dp.normalize()
-        bb = [Vector(c) for c in self.ref.bound_box]
-        reach = (bb[6] - bb[0]).length * max(abs(c) for c in self.ref.scale) * 2.0 + 1.0
-        origin = self.ref_inv @ (p - dp * reach)
-        dl = (self.ref_inv.to_3x3() @ dp).normalized()
-        best, best_d = None, None
-        o = origin
-        for _ in range(8):  # walk the hits along the in-plane ray, keep the one nearest p
-            loc, _n, _i, dist = self.bvh.ray_cast(o, dl)
-            if loc is None:
-                break
-            wl = self.ref_mw @ loc
-            dd = (wl - p).length
-            if best_d is None or dd < best_d:
-                best, best_d = wl, dd
-            o = loc + dl * 1e-5
-        if best is None:
-            return p
-        return self._to_plane(best)
+            return (world - eye).normalized()
+        return (self.rv3d.view_rotation @ Vector((0.0, 0.0, -1.0))).normalized()
 
     def _mirror_fix(self, v, locked=False, side=0.0, near=True):
         """Keep v on its side of the mirror plane, or on the plane itself.

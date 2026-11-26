@@ -3,7 +3,6 @@ import bpy
 import bmesh
 from bpy_extras import view3d_utils
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 
 from . import core
 from . import draw
@@ -13,6 +12,7 @@ from .quad import TopoQuadMixin, QUAD_STATES
 from .symmetry import TopoSymmetryMixin
 from . import mods
 from . import conform
+from . import surface
 from . import overlay as ov_mod
 
 NAV_EVENTS = {
@@ -118,11 +118,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.ref = ref
         self.obj = self._get_or_create_retopo(context, ref)
 
-        depsgraph = context.evaluated_depsgraph_get()
-        self.bvh = BVHTree.FromObject(ref, depsgraph)
-        self.ref_mw = ref.matrix_world.copy()
-        self.ref_inv = self.ref_mw.inverted_safe()
-        self.ref_nmat = self.ref_mw.to_3x3().inverted_safe().transposed()
+        # always a new tree at the start of a session; Live Conform then shares it
+        self.surface = surface.get(context, ref, fresh=True)
         conform.tag(self.obj)
         mods.sync_ref_lock(context.scene)
         try:
@@ -273,36 +270,20 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _ray_ref(self, co2d):
         """World-space hit on the reference surface under a screen point."""
         origin, direction = self._view_ray(co2d)
-        o = self.ref_inv @ origin
-        d = (self.ref_inv.to_3x3() @ direction).normalized()
-        loc, _n, _i, _d = self.bvh.ray_cast(o, d)
-        return None if loc is None else self.ref_mw @ loc
+        return self.surface.ray(origin, direction)
 
     def _snap(self, world):
-        loc, _n, _i, _d = self.bvh.find_nearest(self.ref_inv @ world)
-        return world if loc is None else self.ref_mw @ loc
+        return self.surface.snap(world)
 
     def _surface_normal(self, world):
-        _loc, n, _i, _d = self.bvh.find_nearest(self.ref_inv @ world)
-        if n is None:
-            return Vector((0.0, 0.0, 1.0))
-        return (self.ref_nmat @ n).normalized()
+        return self.surface.normal(world)
 
     def _screen(self, world):
         return view3d_utils.location_3d_to_region_2d(self.region, self.rv3d, world)
 
     def _visible(self, world, co2d):
         origin, _ = self._view_ray(co2d)
-        if (world - origin).length < 1e-9:
-            return True
-        o = self.ref_inv @ origin
-        target = self.ref_inv @ world
-        d_local = target - o
-        dist_local = d_local.length
-        loc, _n, _i, hit_d = self.bvh.ray_cast(o, d_local.normalized(), dist_local)
-        if loc is None:
-            return True
-        return hit_d >= dist_local * 0.995 - 1e-5
+        return self.surface.visible(world, origin)
 
     def _project_all(self):
         proj = {}

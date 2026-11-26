@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The reference surface: the high poly the retopo mesh is drawn on.
+
+One place for everything that asks "where is the surface": nearest point, normal,
+ray hits, visibility, the mirror plane, and the tolerances that decide when a point
+counts as on the surface or on the centre line. The modal tool and Live Conform both
+use it, so they share one BVH tree and one set of rules.
+
+Points and directions go in and come out in world space. Distances and tolerances
+are in the reference's own (local) units, because that is the space the tree lives in.
+
+The mirror plane is the reference's local X (Y, Z) = 0 plane, the same one the Mirror
+modifier uses (its mirror object is the reference). `axis` is 0, 1 or 2, or None
+when Mirror is off.
+"""
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+
+def _diagonal(ref):
+    bb = [Vector(c) for c in ref.bound_box]
+    return (bb[6] - bb[0]).length
+
+
+def mirror_merge_threshold(ref):
+    """Merge distance for the Mirror modifier on a retopo mesh of this reference."""
+    return max(_diagonal(ref) * 1e-4, 1e-6)
+
+
+class Surface:
+    def __init__(self, ref, depsgraph):
+        self.bvh = BVHTree.FromObject(ref, depsgraph)
+        self.mw = ref.matrix_world.copy()
+        self.inv = self.mw.inverted_safe()
+        self.nmat = self.mw.to_3x3().inverted_safe().transposed()
+        diag = _diagonal(ref)
+        scale = max(abs(c) for c in ref.scale)
+        # Tolerances. They differ between the two callers and are kept as they were:
+        # changing one changes which verts weld to the centre line or get pulled back.
+        self.seam_eps = (diag or 1.0) * 1e-5       # modal tool: on the mirror plane
+        self.conform_eps = max(diag * 1e-4, 1e-7)  # Live Conform: off the surface, and on the plane
+        self.guard_eps = max(max(ref.dimensions) / max(scale, 1e-9) * 1e-4, 1e-6)  # modal tool: off the surface
+        self._reach = diag * scale * 2.0 + 1.0     # longer than any ray across the reference
+
+    # ------------------------------------------------------------ the surface
+    def nearest(self, world):
+        """(nearest surface point, distance to it), or (None, None) when there is no surface."""
+        loc, _n, _i, d = self.bvh.find_nearest(self.inv @ world)
+        return (None, None) if loc is None else (self.mw @ loc, d)
+
+    def snap(self, world):
+        """The nearest point on the surface (the point itself when there is no surface)."""
+        loc, _d = self.nearest(world)
+        return world if loc is None else loc
+
+    def normal(self, world):
+        """Surface normal at the point nearest to `world`."""
+        _loc, n, _i, _d = self.bvh.find_nearest(self.inv @ world)
+        if n is None:
+            return Vector((0.0, 0.0, 1.0))
+        return (self.nmat @ n).normalized()
+
+    def ray(self, origin, direction):
+        """First hit of a ray on the surface, or None."""
+        o = self.inv @ origin
+        d = (self.inv.to_3x3() @ direction).normalized()
+        loc, _n, _i, _d = self.bvh.ray_cast(o, d)
+        return None if loc is None else self.mw @ loc
+
+    def visible(self, world, eye):
+        """True when nothing on the surface sits between `eye` and `world`."""
+        if (world - eye).length < 1e-9:
+            return True
+        o = self.inv @ eye
+        d_local = self.inv @ world - o
+        dist_local = d_local.length
+        loc, _n, _i, hit_d = self.bvh.ray_cast(o, d_local.normalized(), dist_local)
+        if loc is None:
+            return True
+        return hit_d >= dist_local * 0.995 - 1e-5
+
+    # ------------------------------------------------------------ the mirror plane
+    def plane_coord(self, world, axis):
+        """Signed distance from the mirror plane."""
+        return (self.inv @ world)[axis]
+
+    def to_plane(self, world, axis):
+        w = self.inv @ world
+        w[axis] = 0.0
+        return self.mw @ w
+
+    def reflect(self, world, axis):
+        w = self.inv @ world
+        w[axis] = -w[axis]
+        return self.mw @ w
+
+    def snap_in_plane(self, world, axis, view_dir):
+        """Surface point on the mirror plane near `world`, as seen by the viewer.
+
+        view_dir: function giving the viewing direction at a world point. The search
+        runs along that direction inside the plane, so the result is the centre-line
+        point the artist is looking at, not one on the far side of the reference."""
+        p = self.to_plane(world, axis)
+        e = Vector((0.0, 0.0, 0.0))
+        e[axis] = 1.0
+        nw = (self.nmat @ e).normalized()
+        d = view_dir(p).normalized()
+        dp = d - nw * d.dot(nw)
+        if dp.length < 1e-4:
+            sn = self.normal(p)
+            dp = -(sn - nw * sn.dot(nw))
+        if dp.length < 1e-6:
+            return p
+        dp.normalize()
+        origin = self.inv @ (p - dp * self._reach)
+        dl = (self.inv.to_3x3() @ dp).normalized()
+        best, best_d = None, None
+        o = origin
+        for _ in range(8):  # walk the hits along the in-plane ray, keep the one nearest p
+            loc, _n, _i, _dist = self.bvh.ray_cast(o, dl)
+            if loc is None:
+                break
+            wl = self.mw @ loc
+            dd = (wl - p).length
+            if best_d is None or dd < best_d:
+                best, best_d = wl, dd
+            o = loc + dl * 1e-5
+        if best is None:
+            return p
+        return self.to_plane(best, axis)
+
+    def snap_keep_seam(self, world, axis):
+        """Nearest surface point; a point that is on the mirror plane stays on it.
+        No view needed, so this is the one Live Conform uses."""
+        r = self.inv @ world
+        on_seam = axis is not None and abs(r[axis]) <= self.conform_eps
+        loc, _n, _i, _d = self.bvh.find_nearest(r)
+        if loc is None:
+            return world
+        if on_seam:
+            for _ in range(3):  # settle onto the surface while staying on the plane
+                loc = loc.copy()
+                loc[axis] = 0.0
+                nxt, _n, _i, _d = self.bvh.find_nearest(loc)
+                if nxt is None:
+                    break
+                loc = nxt
+            loc = loc.copy()
+            loc[axis] = 0.0
+        return self.mw @ loc
+
+    def local_distance(self, a, b):
+        """Distance between two world points, in the reference's own units."""
+        return (self.inv @ a - self.inv @ b).length
+
+
+# ------------------------------------------------------------ one shared tree
+_cache = {"key": None, "surface": None}
+
+
+def _key(ref):
+    return (ref.name, ref.data.name, len(ref.data.polygons),
+            tuple(round(x, 6) for row in ref.matrix_world for x in row))
+
+
+def get(context, ref, fresh=False):
+    """The Surface for this reference. It is rebuilt when the reference is replaced or
+    moved, when forget() was called, or when fresh is True."""
+    key = _key(ref)
+    if fresh or _cache["surface"] is None or _cache["key"] != key:
+        _cache["surface"] = Surface(ref, context.evaluated_depsgraph_get())
+        _cache["key"] = key
+    return _cache["surface"]
+
+
+def forget():
+    """The reference changed shape, or another file was loaded: build a new tree next time."""
+    _cache["key"] = None
+    _cache["surface"] = None

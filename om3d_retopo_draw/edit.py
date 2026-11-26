@@ -134,13 +134,11 @@ class TopoEditMixin:
         return tuple(round(c, 5) for c in v.co)
 
     def _surface_dist(self, v):
-        _loc, _n, _i, d = self.bvh.find_nearest(self.ref_inv @ (self.obj.matrix_world @ v.co))
+        _loc, d = self.surface.nearest(self.obj.matrix_world @ v.co)
         return d
 
     def _surface_guard_init(self):
-        dims = self.ref.dimensions
-        scale = max(max(abs(c) for c in self.ref.scale), 1e-9)
-        self._surf_eps = max(max(dims) / scale * 1e-4, 1e-6)
+        self._surf_eps = self.surface.guard_eps
         draw.EXTERNAL[0] = False
         # verts already off the surface when the mode starts are left alone
         self._exempt = set()
@@ -174,13 +172,13 @@ class TopoEditMixin:
         for v in self.bm.verts:
             if v.hide:
                 continue
-            loc, _n, _i, d = self.bvh.find_nearest(self.ref_inv @ (mw @ v.co))
+            loc, d = self.surface.nearest(mw @ v.co)
             if loc is None or d <= self._surf_eps:
                 continue
             if self._surface_key(v) in self._exempt:
                 continue
             on_seam = self._mirror_on() and abs(self._plane_coord(mw @ v.co)) <= self._plane_eps
-            v.co = inv @ (self.ref_mw @ loc)
+            v.co = inv @ loc
             if on_seam:
                 self._mirror_fix(v, locked=True)
             moved += 1
