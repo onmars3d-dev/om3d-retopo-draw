@@ -25,7 +25,7 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
 ## Controls in Retopo Draw mode
 
-The extend key can be Alt (the default) or Tab (set in the panel). It's shown as Tab below.
+The extend key is Alt by default and can be switched to Tab in the panel. It's written as Alt below.
 
 **Off the mesh**
 
@@ -33,7 +33,7 @@ The extend key can be Alt (the default) or Tab (set in the panel). It's shown as
 | --- | --- |
 | LMB | Drop a dot, or drag a dot (snaps to verts and edges) |
 | Shift+LMB | Fill a quad between dots and verts. Inside a hole: 4 edges fill as one quad, an even count opens Grid Fill |
-| Tab+LMB drag | Draw a quad strip (Tab+Wheel changes its width) |
+| Alt+LMB drag | Draw a quad strip (Alt+Wheel changes its width) |
 | D+drag | Pen: draw a loop or strip |
 | Ctrl+Shift+LMB | Delete a dot |
 
@@ -44,8 +44,8 @@ The extend key can be Alt (the default) or Tab (set in the panel). It's shown as
 | LMB drag | Move a vert, edge or face (snaps live) |
 | Ctrl+LMB | Insert an edge loop |
 | Shift+drag | Relax |
-| Tab+LMB drag | Extend a border edge |
-| Tab+MMB drag | Extend a whole border loop |
+| Alt+LMB drag | Extend a border edge |
+| Alt+MMB drag, or Ctrl+Alt+LMB drag | Extend a whole border loop |
 | Ctrl+Shift+LMB | Delete a vert or face, click an edge to delete its loop, drag to delete faces |
 | Ctrl+Shift+MMB drag | Move an edge loop |
 | F | Grid fill the hole under the cursor |
@@ -63,7 +63,7 @@ You don't have to stay in Retopo Draw. With Live Conform on, Blender's own tools
 ## Panel settings
 
 - **Lock Reference** (icon next to Reference) makes the reference unselectable so clicks only hit the retopo mesh.
-- **Mirror** with an X, Y or Z axis adds a mirror across the reference's center. Verts on the symmetry line stay on it.
+- **Mirror** with an X, Y or Z axis adds a mirror across the reference's origin (its orange dot, which is not always the middle of the mesh). Verts on the symmetry line stay on it.
 - **Surface Offset** pushes the retopo mesh slightly off the surface.
 - **Snap to Edges** lets dragged verts snap onto nearby edges as well as verts.
 - **Live Conform** keeps Edit Mode tools on the surface.

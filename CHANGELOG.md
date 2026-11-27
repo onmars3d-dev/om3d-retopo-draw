@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- README: the controls table now shows the default extend key (Alt) and lists Ctrl+Alt+LMB drag for extending a border loop. The Mirror tooltip and README say the mirror is across the reference's origin, which is what it has always done.
 - Live Conform follows a reference that was sculpted or edited. Before, a reshaped reference with the same face count kept the old shape until the file was reloaded.
 - Live Conform with Mirror no longer re-runs forever on a centre-line vert that can't reach the surface (a reference with a gap at its centre line, or one that sits off centre). It could re-check the whole mesh about 20 times a second while in Edit Mode.
 - Internal: the preview geometry of Grid Fill, Bridge and Pen (grid relaxing, bridge rows, pen rings and their width cap) is worked out in `fills.py` and tested on a sphere without a viewport. No change to what the tools build.

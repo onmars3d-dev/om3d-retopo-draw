@@ -89,7 +89,7 @@ class OM3D_RetopoSettings(bpy.types.PropertyGroup):
         description="Let relax slide border verts along the border (off pins them)")
     mirror: bpy.props.BoolProperty(
         name="Mirror", default=False, update=mods.on_setting_changed,
-        description="Add a Mirror modifier (mirrored across the reference's center). "
+        description="Add a Mirror modifier (mirrored across the reference's origin). "
                     "Verts on the center line stay on it and can't cross over")
     mirror_axis: bpy.props.EnumProperty(
         name="Mirror Axis", default="X", update=mods.on_setting_changed,
