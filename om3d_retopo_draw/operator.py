@@ -182,6 +182,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             self._finish(context)
             self.report({"ERROR"}, "Retopo Draw couldn't start. See the system console.")
             return {"CANCELLED"}
+        # an undo step for "the session has started": without it the first Ctrl+Z after
+        # the first action goes back to before the retopo object existed
+        self._undo_push("Start")
         wm.modal_handler_add(self)
         return {"RUNNING_MODAL"}
 

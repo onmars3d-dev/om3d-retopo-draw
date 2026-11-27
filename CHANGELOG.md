@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Starting Retopo Draw now saves an undo step. Before, the first Ctrl+Z after your first action could go back to before the retopo object existed and end the session.
 - README: the controls table now shows the default extend key (Alt) and lists Ctrl+Alt+LMB drag for extending a border loop. The Mirror tooltip and README say the mirror is across the reference's origin, which is what it has always done.
 - Live Conform follows a reference that was sculpted or edited. Before, a reshaped reference with the same face count kept the old shape until the file was reloaded.
 - Live Conform with Mirror no longer re-runs forever on a centre-line vert that can't reach the surface (a reference with a gap at its centre line, or one that sits off centre). It could re-check the whole mesh about 20 times a second while in Edit Mode.
