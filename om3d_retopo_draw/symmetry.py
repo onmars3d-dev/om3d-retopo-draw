@@ -87,27 +87,20 @@ class TopoSymmetryMixin:
 
     # ------------------------------------------------------------ live snapping
     def _snap_begin(self, moving):
-        """Cache what a dragged vert can snap to: visible verts, and edges not touching it."""
+        """Cache what a dragged vert can snap to: the verts in view, and edges not touching it.
+        Whether they are visible is only looked up once it gets near them: that takes a ray per vert."""
         moving = set(moving)
         self._project_all()
-        verts = {u: c for u, c in self.proj.items()
-                 if u not in moving and self._visible(self._to_world(u), c)}
+        verts = {u: c for u, c in self.proj.items() if u not in moving}
         edges = []
         if self.settings.snap_edges:
-            seen = set()
-            for u in verts:
-                for e in u.link_edges:
-                    if e in seen:
-                        continue
-                    seen.add(e)
-                    a, b = e.verts
-                    if a in moving or b in moving:
-                        continue
-                    pa, pb = self.proj.get(a), self.proj.get(b)
-                    if pa is not None and pb is not None:
-                        edges.append((e, pa, pb))
+            for e in self.bm.edges:
+                a, b = e.verts
+                if a in verts and b in verts:
+                    edges.append((e, verts[a], verts[b]))
         self.snap_verts = verts
         self.snap_edges = edges
+        self.snap_sees = self._sees()
         self.snap_hits = {}
         self.snap_own = {}  # where each moving vert was before it snapped
         self.snap_pts = []
@@ -115,24 +108,24 @@ class TopoSymmetryMixin:
 
     def _snap_find(self, sp, used=()):
         """Snap target for screen point sp: ('vert', u) or ('edge', e, t), or None."""
-        r = self.settings.weld_radius
-        best, best_d = None, r
+        r, sees = self.settings.weld_radius, self.snap_sees
+        near = []
         for u, c in self.snap_verts.items():
-            if u in used or not u.is_valid:
-                continue
             d = (c - sp).length
-            if d <= best_d:
-                best, best_d = ("vert", u), d
-        if best is not None:
-            return best
-        best_d = r
+            if d <= r:
+                near.append((d, u))
+        for _d, u in sorted(near, key=lambda n: n[0]):
+            if u.is_valid and u not in used and sees(u):
+                return ("vert", u)
+        near = []
         for e, pa, pb in self.snap_edges:
-            if not e.is_valid:
-                continue
             d, t = core.segment_param(sp, pa, pb)
-            if d <= best_d and 0.08 < t < 0.92:
-                best, best_d = ("edge", e, t), d
-        return best
+            if d <= r and 0.08 < t < 0.92:
+                near.append((d, t, e))
+        for _d, t, e in sorted(near, key=lambda n: n[0]):
+            if e.is_valid and (sees(e.verts[0]) or sees(e.verts[1])):
+                return ("edge", e, t)
+        return None
 
     def _snap_apply(self, v, sp, used=()):
         """Move v onto its snap target if one is in range. Returns True when snapped."""

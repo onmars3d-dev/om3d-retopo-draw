@@ -91,6 +91,17 @@ class HoverCostTest(HoverCase):
             self.session.move((40, -120), **keys)
             self.assertLess(self.session.mouse_reads, 60, name)
 
+    def test_a_drag_tests_only_the_verts_it_could_snap_to(self):
+        for xy, state in (((63, 13), "DRAG_VERT"), ((63, 20), "DRAG_MULTI")):
+            self.session.move(xy)
+            self.session.rays = 0
+            self.session.send("LEFTMOUSE", "PRESS", xy)
+            self.assertIn(self.session.state, {"DRAG_VERT", "DRAG_MULTI"}, state)
+            for step in (6, 9, 12):
+                self.session.move((xy[0] + step, xy[1]))
+            self.assertLess(self.session.rays, 60, state)
+            self.session.send("LEFTMOUSE", "RELEASE", (xy[0] + 12, xy[1]))
+
 
 class HoverProjectionTest(HoverCase):
     def test_moving_the_mouse_does_not_project_the_mesh_again(self):
