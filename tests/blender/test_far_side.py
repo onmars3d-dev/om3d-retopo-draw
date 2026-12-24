@@ -141,6 +141,193 @@ class FarSideTest(unittest.TestCase):
             self.assertAlmostEqual(have, want, 0)
 
 
+class LimbCase(unittest.TestCase):
+    """An upright arm or leg, with retopo all the way round it."""
+    SIDES, ROUND = 12, 96  # of the retopo, and of the reference
+    EXACT = 0.05           # how far a vert may be from its place in the ring: 1 is as far as the next one
+    session = None
+
+    def tearDown(self):
+        if self.session is not None:
+            self.session.stop()
+        scenes.mode("OBJECT")
+
+    @staticmethod
+    def tube(sides, rings, x=0.0, turn=0.5):
+        """(verts, faces) round an upright axis. rings: (height, radius)."""
+        verts = [(x + r * math.sin(2 * math.pi * (i + turn) / sides), -r * math.cos(2 * math.pi * (i + turn) / sides), z)
+                 for z, r in rings for i in range(sides)]
+        faces = [(j * sides + i, j * sides + (i + 1) % sides, (j + 1) * sides + (i + 1) % sides, (j + 1) * sides + i)
+                 for j in range(len(rings) - 1) for i in range(sides)]
+        return verts, faces
+
+    def start(self, slope, *rings, other=None, view=None, step=0.0, bulge=0.0, wall=None):
+        """A limb of 1 m thick that is `slope` wider (or narrower) per metre up, with retopo between these
+        heights. step: a ledge 10 cm up, where it is that much wider at once. bulge: like muscles. other: a
+        second limb this far to the right. wall: it's hollow, a sleeve this thick."""
+        if self.session is not None:
+            self.tearDown()
+        s = scenes.reset()
+        self.radius = lambda z: 0.5 + slope * z + (step if z > 0.1 else 0.0) + bulge * math.sin(5 * z)
+        limb = [(i / 20 - 1.5, self.radius(i / 20 - 1.5)) for i in range(61)]
+        if step:
+            limb = sorted(limb + [(0.1 + 1e-9, self.radius(0.11))])
+        verts, faces = self.tube(self.ROUND, limb, turn=0.5 if self.ROUND == self.SIDES else 0.0)
+        if other is not None:
+            more, their_faces = self.tube(self.ROUND, [(-1.5, 0.5), (1.5, 0.5)], x=other, turn=0.0)
+            faces += [[i + len(verts) for i in f] for f in their_faces]
+            verts += more
+        if wall is not None:
+            more, inside = self.tube(self.ROUND, [(z, r - wall) for z, r in limb], turn=0.0)
+            faces += [[i + len(verts) for i in reversed(f)] for f in inside]
+            verts += more
+        s.reference = scenes.mesh("Limb", verts, faces)
+        verts, faces = [], []
+        for heights in rings:
+            more, new = self.tube(self.SIDES, [(z, self.radius(z)) for z in heights])
+            faces += [[i + len(verts) for i in f] for f in new]
+            verts += more
+        retopo = scenes.mesh("Retopo", verts, faces)
+        conform.tag(retopo, s.reference)
+        self.session = scenes.Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        if view is not None:
+            self.session.look(view)
+
+    def ring(self, height):
+        """The verts at this height, by the side of the limb they are on: {0..11: vert}. Side 0 is in front."""
+        found = {}
+        for v in self.session.bm.verts:
+            if abs(v.co.z - height) < 0.004:
+                side = math.atan2(v.co.x, -v.co.y) / (2 * math.pi) * self.SIDES - 0.5
+                self.assertAlmostEqual(side, round(side), delta=self.EXACT)
+                self.assertLess(self.session.surface.nearest(v.co)[1], 0.002)
+                found.setdefault(round(side) % self.SIDES, []).append(v)
+        self.assertTrue(all(len(verts) == 1 for verts in found.values()), found)
+        return {side: verts[0] for side, verts in found.items()}
+
+    def drag(self, a, b, button="LEFTMOUSE", **keys):
+        """From one height to the other, in the middle of the view."""
+        spots = [self.session._screen(Vector((0.0, -self.radius(z), z))) - scenes.pixel((0, 0)) for z in (a, b)]
+        self.session.move(spots[0], **keys)
+        self.session.send(button, "PRESS", spots[0], **keys)
+        for i in range(1, 7):
+            self.session.move(spots[0].lerp(spots[1], i / 6), **keys)
+        self.session.send(button, "RELEASE", spots[1], **keys)
+
+
+class LoopRoundALimbTest(LimbCase):
+    """Dragged by the side you see, every vert of a loop stays on its own side and goes along with the mouse."""
+
+    def test_extending_its_border(self):
+        for slope in (0.0, -0.3, 0.3):
+            for up in (0.1, 0.3, 0.6):
+                with self.subTest(slope=slope, up=up):
+                    self.start(slope, (-0.2, 0.0))
+                    self.drag(0.0, up, ctrl=True, alt=True)
+                    self.assertEqual(len(self.ring(up)), self.SIDES)
+                    self.assertEqual(len(self.session.bm.verts), 3 * self.SIDES)
+                    for f in self.session.bm.faces:
+                        self.assertGreater(f.normal.dot(f.calc_center_median() * Vector((1, 1, 0))), 0.0)
+
+    def test_moving_an_edge_loop(self):
+        for slope in (0.0, -0.3, 0.3):
+            for to in (-0.3, 0.15):
+                with self.subTest(slope=slope, to=to):
+                    self.start(slope, (-0.4, 0.0, 0.4))
+                    self.drag(0.0, to, "MIDDLEMOUSE", ctrl=True, shift=True)
+                    self.assertEqual([len(self.ring(z)) for z in (-0.4, to, 0.4)], [self.SIDES] * 3)
+
+    def test_in_perspective(self):
+        view = scenes.perspective_view((0.0, -4.0, 0.8))
+        self.start(-0.3, (-0.4, 0.0), view=view)
+        self.drag(0.0, 0.3, ctrl=True, alt=True)
+        new = [v for v in self.session.bm.verts if v.co.z > 0.05]
+        self.assertEqual([v.co.y < 0 for v in new].count(True), self.SIDES / 2)
+        self.assertEqual(len(new), self.SIDES)
+
+    def test_it_joins_the_next_part_all_the_way_round(self):
+        """The last bit up to retopo that is there already. The ones at the back find theirs too."""
+        for slope in (0.0, -0.3, 0.3):
+            with self.subTest(slope=slope):
+                self.start(slope, (-0.2, 0.0), (0.3, 0.5))
+                self.drag(0.0, 0.28, ctrl=True, alt=True)
+                self.assertEqual(len(self.session.bm.verts), 4 * self.SIDES)
+                self.assertEqual(len(self.session.bm.faces), 3 * self.SIDES)
+                self.assertTrue(all(len(v.link_edges) == 4 for v in self.ring(0.3).values()))
+
+    def test_with_a_mirror_both_ends_stay_on_the_centre_line(self):
+        self.start(-0.3, (-0.2, 0.0))
+        self.session.stop()
+        scenes.mode("OBJECT")
+        verts, faces = self.tube(self.SIDES, [(z, self.radius(z)) for z in (-0.2, 0.0)], turn=0.0)
+        half = [i for i, v in enumerate(verts) if v[0] > -1e-6]
+        retopo = scenes.mesh("Half", [verts[i] for i in half],
+                             [[half.index(i) for i in f] for f in faces if all(i in half for i in f)])
+        s = bpy.context.scene.om3d_topo
+        conform.tag(retopo, s.reference)
+        self.session = scenes.Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        s.mirror = True
+        front = min((e for e in self.session.bm.edges if e.is_boundary and all(v.co.z > -0.1 for v in e.verts)),
+                    key=lambda e: sum(v.co.y for v in e.verts))
+        x = sum(v.co.x for v in front.verts) / 2 * scenes.PX
+        self.session.drag((x, 0), (x, 60), ctrl=True, alt=True)
+        new = [v for v in self.session.bm.verts if v.co.z > 0.05]
+        self.assertEqual(len(new), self.SIDES / 2 + 1)
+        self.assertEqual(sorted(v.co.y < 0 for v in new if abs(v.co.x) < 1e-5), [False, True])
+        self.assertTrue(all(abs(v.co.xy.length - self.radius(v.co.z)) < 0.01 for v in new))
+
+    def test_a_limb_right_next_to_it_does_not_catch_any(self):
+        """Two fingers. The one it's on gets thinner, so the other one is nearer to where a vert was."""
+        self.start(-0.2, (-0.2, 0.0), other=1.02)
+        self.drag(0.0, 0.6, ctrl=True, alt=True)
+        self.assertEqual(len(self.ring(0.6)), self.SIDES)
+
+    def test_over_a_ledge(self):
+        """The top of a boot: from the leg down onto it, or up from it."""
+        for step in (0.08, -0.08):
+            for up in (0.3, 0.6):
+                with self.subTest(step=step, up=up):
+                    self.start(0.0, (-0.2, 0.0), step=step)
+                    self.drag(0.0, up, ctrl=True, alt=True)
+                    self.assertEqual(len(self.ring(up)), self.SIDES)
+
+    def test_a_sleeve_is_drawn_on_from_the_outside(self):
+        """The inside of the cloth is nearer than what the sleeve gets wider on the way."""
+        for slope, bulge in ((0.3, 0.0), (-0.3, 0.0), (0.0, 0.1), (0.0, -0.1)):
+            for wall in (0.03, 0.005):
+                for up in (0.1, 0.3, 0.6):
+                    with self.subTest(slope=slope, bulge=bulge, wall=wall, up=up):
+                        self.start(slope, (-0.2, 0.0), bulge=bulge, wall=wall)
+                        self.drag(0.0, up, ctrl=True, alt=True)
+                        radii = [v.co.xy.length for v in self.ring(up).values()]
+                        self.assertEqual(len(radii), self.SIDES)
+                        self.assertGreater(min(radii), self.radius(up) - min(0.002, wall / 2))
+
+    def test_past_the_end_of_the_limb_nothing_is_added(self):
+        self.start(0.0, (1.3, 1.45))
+        self.session.move((0, 290), ctrl=True, alt=True)
+        self.session.send("LEFTMOUSE", "PRESS", (0, 290), ctrl=True, alt=True)
+        self.session.move((0, 340), ctrl=True, alt=True)
+        self.session.send("LEFTMOUSE", "RELEASE", (0, 340), ctrl=True, alt=True)
+        self.assertEqual((len(self.session.bm.verts), len(self.session.bm.faces)), (2 * self.SIDES, self.SIDES))
+
+
+class LoopRoundABoxTest(LimbCase):
+    """The same with four hard corners, and a vert on each. Where the box gets wider they come off the
+    corner a bit, on the side you see as well."""
+    SIDES, ROUND, EXACT = 4, 4, 0.15
+
+    def test_extending_its_border(self):
+        for slope, step in ((0.0, 0.0), (-0.3, 0.0), (0.3, 0.0), (0.0, 0.08), (0.0, -0.08)):
+            for up in (0.3, 0.6):
+                with self.subTest(slope=slope, step=step, up=up):
+                    self.start(slope, (-0.2, 0.0), step=step)
+                    self.drag(0.0, up, ctrl=True, alt=True)
+                    self.assertEqual(len(self.ring(up)), self.SIDES)
+
+
 class CameraViewTest(FarSideTest):
     """The same through an orthographic camera."""
 

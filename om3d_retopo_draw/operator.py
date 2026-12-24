@@ -558,7 +558,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return
         sp = self.mouse + self.drag_offset
         self._snap_reset_marks()
-        if not self._snap_apply(v, sp):
+        if not self._snap_apply(v, self._snap_find(sp)):
             hit = self._ray_ref(sp)
             if hit is not None:
                 v.co = self._to_local(hit)
@@ -637,9 +637,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if res is None:
             return
         new, faces = res
+        screen = [self._screen(self._to_world(v)) for v in verts]
         self.ext = {
             "base": verts, "new": new, "faces": faces, "closed": closed,
-            "screen": [self._screen(self._to_world(v)) for v in verts],
+            "screen": screen, "starts": self._starts(verts, screen),
         }
         self.press_mouse = self.mouse.copy()
         self.start_new = new
@@ -651,22 +652,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     def _extend_move(self):
         ext = self.ext
-        delta = self.mouse - self.press_mouse
-        self._snap_reset_marks()
-        used = set()
-        for n, s, (locked, side) in zip(ext["new"], ext["screen"], ext["mirror"]):
-            if s is None or not n.is_valid:
-                continue
-            if self._snap_apply(n, s + delta, used):
-                hit = self.snap_hits[n]
-                if hit[0] == "vert":
-                    used.add(hit[1])
-                continue
-            hit = self._ray_ref(s + delta)
-            if hit is not None:
-                n.co = self._to_local(hit)
-                self._mirror_fix(n, locked=locked, side=side, near=not locked)
-        self._commit(topology=False)
+        self._drag_verts(ext["new"], ext["screen"], ext["starts"], ext["mirror"], self.mouse - self.press_mouse)
         self.draw_lines = self._segments([n for n in ext["new"] if n.is_valid], ext["closed"])
         self.draw_lines_kind = "EXTEND"
 

@@ -79,6 +79,33 @@ class Surface:
         loc, _n, _i, _d = self.bvh.ray_cast(o, d)
         return None if loc is None else self.mw @ loc
 
+    def along(self, start, goal):
+        """Go from a point on the surface to the one level with `goal`, which is a bit off the surface. It
+        works on the far side of the model too. None when the surface doesn't go that far."""
+        way, length = (goal - start).normalized(), (goal - start).length
+        if length < 1e-9:
+            return start
+        p, out = start, None
+        for _ in range(7):
+            loc, n, _i, _d = self.bvh.find_nearest(self.inv @ p)
+            if loc is None:
+                return None
+            loc, n = self.mw @ loc, (self.nmat @ n).normalized()
+            if out is None:
+                out = n
+            elif n.dot(out) < 0.0:  # the inside of a sleeve: through to the outside of it
+                outside = self.ray(loc + out * (length * 1e-3), out)
+                if outside is not None and (outside - loc).length < length:
+                    loc, n = outside, -n
+            short = (goal - loc).dot(way)
+            if abs(short) <= length * 0.005:
+                return loc
+            slope = way - n * n.dot(way)  # the way, laid down on the surface
+            if slope.length_squared < 0.05:
+                return None  # it stands across: the end of the model, or a ledge
+            p = loc + slope * (short / slope.length_squared)
+        return None
+
     def visible(self, world, eye, slack=None, corners=()):
         """True when nothing on the surface sits between `eye` and `world`. The surface may be up
         to `slack` in front of the point: half a percent of the distance when left out.

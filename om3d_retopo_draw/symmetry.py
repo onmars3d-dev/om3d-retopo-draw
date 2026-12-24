@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirror constraint and live snapping while dragging."""
 import bmesh
+from bpy_extras import view3d_utils
 from mathutils import Vector
 
 from . import core
@@ -127,9 +128,30 @@ class TopoSymmetryMixin:
                 return ("edge", e, t)
         return None
 
-    def _snap_apply(self, v, sp, used=()):
-        """Move v onto its snap target if one is in range. Returns True when snapped."""
-        hit = self._snap_find(sp, used)
+    def _snap_beside(self, world, used=()):
+        """The same for a vert that went along the surface, see _slide, and may be out of sight: what
+        counts then is what it's next to there, not what you see in front of it."""
+        r, sp = self.settings.weld_radius, self._screen(world)
+        if sp is None:
+            return None
+        side = view3d_utils.region_2d_to_location_3d(self.region, self.rv3d, sp + Vector((r, 0.0)), world)
+        reach = (side - world).length * 2.0  # it can be steep there
+        verts = [((self._to_world(u) - world).length, u) for u, c in self.snap_verts.items()
+                 if (c - sp).length <= r and u.is_valid and u not in used]
+        d, u = min(verts, key=lambda n: n[0], default=(None, None))
+        if u is not None and d <= reach:
+            return ("vert", u)
+        edges = []
+        for e, pa, pb in self.snap_edges:
+            if core.segment_param(sp, pa, pb)[0] <= r and e.is_valid:
+                d, t = core.segment_param(world, *(self._to_world(v) for v in e.verts))
+                if d <= reach and 0.08 < t < 0.92:
+                    edges.append((d, t, e))
+        d, t, e = min(edges, key=lambda n: n[0], default=(None, None, None))
+        return None if e is None else ("edge", e, t)
+
+    def _snap_apply(self, v, hit):
+        """Move v onto its snap target, if it has one. Returns True when snapped."""
         if self.snap_hits.pop(v, None) is None:
             self.snap_own[v] = v.co.copy()
         else:

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Edge / face picking and dragging, edge delete, and keeping verts on the surface."""
 import bmesh
+from bpy_extras import view3d_utils
 from mathutils import Vector
 from mathutils.geometry import intersect_line_plane, normal
 
@@ -97,15 +98,66 @@ class TopoEditMixin:
             return v, None, None
         return None, None, self._pick_visible_face(wide)
 
+    # ------------------------------------------------------------ dragging several verts
+    def _starts(self, verts, screen):
+        """Where these verts are now, when some are out of sight, like the far half of a loop round an arm.
+        They have to go along the surface then, see _slide. None when you can see them all."""
+        starts = [self._to_world(v) for v in verts]
+        hidden = any(s is not None and not self._visible(w, s) for w, s in zip(starts, screen))
+        return starts if hidden else None
+
+    def _slide(self, world, delta):
+        """Where a point on the surface goes when you drag it by delta px, or None when the surface doesn't go
+        that far. A ray from the eye only finds the near side. Along the surface everything stays on its own
+        side, and a loop keeps its shape where the arm gets thinner."""
+        steps = min(8, 1 + int(delta.length / 20.0))  # small ones, or it could land on the next finger
+        done = 0
+        for i in range(1, steps + 1):
+            here = self._screen(world)
+            if here is None:
+                return None
+            goal = view3d_utils.region_2d_to_location_3d(self.region, self.rv3d,
+                                                         here + delta * ((i - done) / steps), world)
+            place = self.surface.along(world, goal)
+            if place is not None:  # or else it's a ledge: try to get past it with the next step
+                world, done = place, i
+        return world if done == steps else None
+
+    def _drag_verts(self, verts, screen, starts, mirror, delta):
+        """Move every vert delta px from its place on screen: onto what it snaps to there, or else onto the
+        surface under it. With starts they go along the surface instead."""
+        self._snap_reset_marks()
+        used = set()
+        for i, (v, s, (locked, side)) in enumerate(zip(verts, screen, mirror)):
+            if s is None or not v.is_valid:
+                continue
+            if starts is None:
+                hit, target = None, self._snap_find(s + delta, used)
+            else:
+                hit = self._slide(starts[i], delta)
+                target = None if hit is None else self._snap_beside(hit, used)
+            if self._snap_apply(v, target):
+                if target[0] == "vert":
+                    used.add(target[1])
+                continue
+            if starts is None:
+                hit = self._ray_ref(s + delta)
+            if hit is not None:
+                v.co = self._to_local(hit)
+                self._mirror_fix(v, locked=locked, side=side, near=not locked)
+        self._commit(topology=False)
+
     # ------------------------------------------------------------ edge / face drag
     def _start_multi_drag(self, verts, kind):
         self.drag_multi = list(verts)
         self.drag_kind = kind
         self.drag_screen = [self._screen(self._to_world(v)) for v in self.drag_multi]
+        self.drag_starts = self._starts(self.drag_multi, self.drag_screen)
         self.press_mouse = self.mouse.copy()
         self.dragged = False
         self.start_cos = {v: v.co.copy() for v in self.drag_multi}
-        self.multi_mirror = self._mirror_state(self.drag_multi)
+        state = self._mirror_state(self.drag_multi)
+        self.multi_mirror = [state.get(v, (False, 0.0)) for v in self.drag_multi]
         if kind == "edge":
             self._snap_begin(self.drag_multi)  # an edge's ends snap like single verts
         else:
@@ -115,23 +167,8 @@ class TopoEditMixin:
     def _multi_move(self):
         if not self._is_drag():
             return
-        delta = self.mouse - self.press_mouse
-        self._snap_reset_marks()
-        used = set()
-        for v, s0 in zip(self.drag_multi, self.drag_screen):
-            if s0 is None or not v.is_valid:
-                continue
-            if self._snap_apply(v, s0 + delta, used):
-                hit = self.snap_hits[v]
-                if hit[0] == "vert":
-                    used.add(hit[1])
-                continue
-            hit = self._ray_ref(s0 + delta)
-            if hit is not None:
-                v.co = self._to_local(hit)
-                locked, side = self.multi_mirror.get(v, (False, 0.0))
-                self._mirror_fix(v, locked=locked, side=side, near=not locked)
-        self._commit(topology=False)
+        self._drag_verts(self.drag_multi, self.drag_screen, self.drag_starts, self.multi_mirror,
+                         self.mouse - self.press_mouse)
         pts = [self._to_world(v) for v in self.drag_multi if v.is_valid]
         if self.drag_kind == "edge":
             self.draw_lines, self.draw_lines_kind = pts, "HOVER"
