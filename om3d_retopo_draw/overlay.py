@@ -10,6 +10,7 @@ import gpu
 from mathutils import Vector
 
 from . import draw
+from . import mods
 
 from .constants import RETOPO_TAG
 
@@ -36,6 +37,8 @@ def _targets(context):
 
 
 def _build(obj, s):
+    # offset and mirrored half come from the mesh's own modifiers: the panel may be set up
+    # for another mesh by now
     mw = obj.matrix_world
     nmat = mw.to_3x3().inverted_safe().transposed()
     edit = obj.mode == "EDIT"
@@ -45,7 +48,8 @@ def _build(obj, s):
         bm, own = bmesh.new(), True
         bm.from_mesh(obj.data)
     try:
-        off = s.surface_offset
+        o = obj.modifiers.get(mods.OFFSET)
+        off = o.offset if o is not None and o.show_viewport else 0.0
         if off > 0.0:
             bm.normal_update()
 
@@ -92,18 +96,19 @@ def _build(obj, s):
                 g.dots.append(P(v))
             elif edit and not v.select:
                 g.verts.append(P(v))  # selected ones are left to Blender
-        m = obj.modifiers.get("OM3D Mirror")
-        if s.mirror and m is not None and m.show_viewport:
-            ref = s.reference
-            ax = {"X": 0, "Y": 1, "Z": 2}[s.mirror_axis]
-            ri, rm = ref.matrix_world.inverted_safe(), ref.matrix_world
+        m = obj.modifiers.get(mods.MIRROR)
+        if m is not None and m.show_viewport:
+            centre = (m.mirror_object or obj).matrix_world
+            inv = centre.inverted_safe()
 
-            def R(p):
-                w = ri @ p
+            def R(p, ax):
+                w = inv @ p
                 w[ax] = -w[ax]
-                return rm @ w
-            g.ghost_tris = [R(p) for p in g.ov_tris]
-            g.ghost_edges = [R(p) for p in g.ov_edges]
+                return centre @ w
+            for ax in range(3):
+                if m.use_axis[ax]:
+                    g.ghost_tris += [R(p, ax) for p in g.ov_tris + g.ghost_tris]
+                    g.ghost_edges += [R(p, ax) for p in g.ov_edges + g.ghost_edges]
         return g
     finally:
         if own:

@@ -9,7 +9,7 @@ import math
 import types
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from om3d_retopo_draw import operator as op_mod
 
