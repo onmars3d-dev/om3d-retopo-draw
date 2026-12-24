@@ -712,13 +712,16 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     # ------------------------------------------------------------ modal
     def _in_viewport(self, event):
+        """Is the mouse on the drawing, and not on one of Blender's panels?
+        Only asked between two actions, so the session also moves on to the view the mouse is in:
+        Quad View has four, and closing it removes three of them."""
         x, y = event.mouse_x, event.mouse_y
-        for r in self.area.regions:
-            if r.type in {"UI", "TOOLS", "HEADER", "TOOL_HEADER", "ASSET_SHELF", "ASSET_SHELF_HEADER"}:
-                if r.x <= x < r.x + r.width and r.y <= y < r.y + r.height:
-                    return False
-        r = self.region
-        return r.x <= x < r.x + r.width and r.y <= y < r.y + r.height
+        under = [r for r in self.area.regions if r.x <= x < r.x + r.width and r.y <= y < r.y + r.height]
+        if not under or any(r.type != "WINDOW" for r in under):
+            return False
+        if self.region != under[0]:
+            self.region, self.rv3d = under[0], under[0].data
+        return True
 
     def modal(self, context, event):
         try:

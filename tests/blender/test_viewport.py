@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What is around the drawing: Blender's own panels and gizmos in the viewport, Quad View, the
+status bar, and an undo that reads the whole file state again."""
+import types
+
+import bpy
+
+import scenes
+from test_session import SessionCase
+
+
+class ViewportCase(SessionCase):
+    def setUp(self):
+        super().setUp()
+        self.texts = []
+        self.session.ctx.workspace = types.SimpleNamespace(status_text_set=self.texts.append)
+
+    def verts(self):
+        return len(self.session.bm.verts)
+
+    def region(self, kind, x, y, width, height):
+        region = types.SimpleNamespace(type=kind, x=x, y=y, width=width, height=height,
+                                       data=scenes.front_view() if kind == "WINDOW" else None)
+        self.session.view.regions.append(region)
+        return region
+
+
+class LastOperationPanelTest(ViewportCase):
+    def test_a_click_on_it_goes_to_blender(self):
+        self.session.start()
+        self.region("HUD", 460, 380, 160, 25)
+        self.assertEqual(self.session.send("LEFTMOUSE", "PRESS", (0, 0)), {"PASS_THROUGH"})
+        self.assertEqual(self.session.send("LEFTMOUSE", "RELEASE", (0, 0)), {"PASS_THROUGH"})
+        self.assertEqual(self.verts(), 0)
+        self.session.click((0, 60))
+        self.assertEqual(self.verts(), 1)
+
+
+class QuadViewTest(ViewportCase):
+    def test_a_dot_lands_under_the_mouse_in_every_view(self):
+        self.session.start()
+        self.region("WINDOW", 1000, 0, scenes.W, scenes.H)
+        self.session.click((60, 40))
+        self.session.click((1000 + 60, 80))
+        self.session.click((60, 120))
+        self.assertEqual([[round(c, 2) for c in (v.co.x, v.co.z)] for v in self.session.bm.verts],
+                         [[0.3, 0.2], [0.3, 0.4], [0.3, 0.6]])
+
+    def test_a_drag_stays_in_the_view_it_started_in(self):
+        self.session.start()
+        self.region("WINDOW", 1000, 0, scenes.W, scenes.H)
+        self.session.click((0, 0))
+        self.session.send("LEFTMOUSE", "PRESS", (0, 0))
+        self.session.move((100, 0))
+        self.session.move((600, 0))      # over the second view, past the edge of the reference
+        vert, = self.session.bm.verts
+        self.assertAlmostEqual(vert.co.x, 0.5, places=2)
+        self.session.send("LEFTMOUSE", "RELEASE", (600, 0))
+
+    def test_a_view_that_was_closed_is_not_used_again(self):
+        self.session.start()
+        self.session.click((0, 0))
+        gone = self.session.view.regions.pop()
+        self.region("WINDOW", 0, 0, scenes.W, scenes.H)
+        for name in list(vars(gone)):    # reading a region Blender has freed can crash it
+            delattr(gone, name)
+        self.session.click((60, 0))
+        self.assertEqual(self.verts(), 2)

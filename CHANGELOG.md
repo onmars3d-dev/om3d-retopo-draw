@@ -12,6 +12,8 @@
 - In Object Mode the add-on no longer looks through every object in the scene four times a second.
 - Esc or a right-click in the middle of a drag cancels it: verts go back, a new dot or a half extended border is gone, and a strip or pen stroke isn't built. They did nothing before, so you had to finish the drag and undo it. A delete stroke stops there, and one Ctrl+Z brings its faces back.
 - Starting a drag on a dense retopo mesh no longer makes Blender wait. On a sphere with 9,800 faces, every press on a vert, edge or face took 0.15 to 0.5 seconds before anything moved. It's now 0.01 to 0.05 seconds.
+- Blender's Adjust Last Operation panel (bottom left, after a loop cut for example) can be opened and used while the mode is on. A click on it used to count as a click in the viewport, so it could even drop a dot behind the panel.
+- Quad View: you can draw in all four views, the mode moves along with the mouse. It only worked in one of them before, and closing Quad View could remove the view it was holding on to.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
 - Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
