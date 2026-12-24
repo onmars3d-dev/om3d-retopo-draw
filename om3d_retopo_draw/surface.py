@@ -245,7 +245,7 @@ def get(context, ref, fresh=False):
     if fresh or _cache["surface"] is None or _cache["key"] != key:
         try:
             _cache["surface"] = Surface(ref, context.evaluated_depsgraph_get())
-        except ValueError:
+        except (ValueError, SystemError):   # SystemError: Blender 4.2
             return None
         _cache["key"] = key
     return _cache["surface"]
