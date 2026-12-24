@@ -3,6 +3,7 @@
 import unittest
 
 import scenes
+from om3d_retopo_draw import draw
 
 
 class Session(scenes.Session):
@@ -90,7 +91,10 @@ class DragTest(DragCase):
                 self.session.send("LEFTMOUSE", "PRESS", xy)
                 self.session.move((xy[0] + 8, xy[1]))
                 self.assertEqual(b.co, near.co)
+                draw.DIRTY[0] = False  # it was drawn like that
                 self.session.move((xy[0] + 24, xy[1]))
+                self.assertEqual(b.co, own)
+                self.assertTrue(draw.DIRTY[0])  # so now it has to be drawn again
                 self.session.send("LEFTMOUSE", "RELEASE", (xy[0] + 24, xy[1]))
                 self.assertTrue(b.is_valid and near.is_valid)
                 self.assertEqual(b.co, own)

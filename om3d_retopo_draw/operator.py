@@ -550,15 +550,13 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return
         sp = self.mouse + self.drag_offset
         self._snap_reset_marks()
-        if self._snap_apply(v, sp):
-            self._commit(topology=False)
-        else:
+        if not self._snap_apply(v, sp):
             hit = self._ray_ref(sp)
             if hit is not None:
                 v.co = self._to_local(hit)
                 locked, side = self.drag_mirror
                 self._mirror_fix(v, locked=locked, side=side, near=not locked)
-                self._commit(topology=False)
+        self._commit(topology=False)  # also with no surface under the mouse: it may have let go of a snap
         self.draw_vert = self._to_world(v)
 
     def _weld(self, v, exclude):
