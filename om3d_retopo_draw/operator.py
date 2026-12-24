@@ -26,7 +26,7 @@ NAV_EVENTS = {
 MOVE_EVENTS = {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}
 MOD_KEYS = {"LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL",
             "LEFT_ALT", "RIGHT_ALT", "OSKEY"}
-from .constants import DRAG_THRESHOLD
+from .constants import DRAG_THRESHOLD, RETOPO_TAG
 
 
 def ext_key_name(settings):
@@ -86,6 +86,13 @@ def shutdown_session():
         pass
 
 
+def _is_prop(obj):
+    """A mesh with faces that was never a retopo mesh. Not when it is in Edit Mode: starting
+    from there says it is the one to draw on."""
+    return (obj is not None and obj.type == "MESH" and obj.mode != "EDIT"
+            and not obj.get(RETOPO_TAG) and len(obj.data.polygons) > 0)
+
+
 class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoToolsMixin, bpy.types.Operator):
     """Toggle Retopo Draw mode: draw retopology on the reference mesh"""
     bl_idname = "om3d.retopo_draw"
@@ -120,6 +127,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.rv3d = self.region.data
         self.settings = settings
         self.ref = ref
+        active = context.active_object
+        if active != ref and _is_prop(active):
+            self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
 
         # always a new tree at the start of a session; Live Conform then shares it
@@ -202,9 +212,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _get_or_create_retopo(self, context, ref):
         obj = context.active_object
         # never draw into the reference: not the object, not a linked duplicate sharing its
-        # mesh, and not library data (edits there are lost on reload)
+        # mesh, and not library data (edits there are lost on reload). Nor into a prop that
+        # just happens to be active
         unusable = (obj is None or obj == ref or obj.type != "MESH" or obj.data == ref.data
-                    or obj.library is not None or obj.data.library is not None)
+                    or obj.library is not None or obj.data.library is not None or _is_prop(obj))
         if obj is not None and obj.mode != "OBJECT" and unusable:
             bpy.ops.object.mode_set(mode="OBJECT")
         if unusable:

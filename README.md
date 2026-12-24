@@ -7,7 +7,7 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 ## Requirements
 
 - Blender 4.2 or newer (developed and tested on Blender 5.2)
-- A high-poly reference mesh and an empty (or started) retopo mesh
+- A high-poly reference mesh
 
 ## Install
 
@@ -17,11 +17,14 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
 ## Quick start
 
-1. Add a new empty mesh object for your retopo and make it active.
-2. In the OM3D tab, set Reference to your high-poly mesh.
-3. Click Retopo Draw. The viewport shows RETOPO DRAW MODE.
-4. Click on the surface to drop dots, then hold Shift and click between four dots or verts to fill a quad.
-5. Press Esc, Enter or right-click to leave the mode.
+1. In the OM3D tab, set Reference to your high-poly mesh.
+2. Click Retopo Draw. It makes a new mesh named after the reference, and the viewport shows RETOPO DRAW MODE.
+3. Click on the surface to drop dots, then hold Shift and click between four dots or verts to fill a quad.
+4. Press Esc, Enter or right-click to leave the mode.
+
+To carry on later, select the retopo mesh and click Retopo Draw again.
+
+If you already have a retopo you started by hand or in another tool, select it and go into Edit Mode before you click Retopo Draw. You only need to do that the first time. A mesh with faces that you haven't drawn on before is left alone in Object Mode, so you can't end up drawing into a prop that was still selected.
 
 ## Controls in Retopo Draw mode
 

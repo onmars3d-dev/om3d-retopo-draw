@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Retopo Draw no longer draws into whatever mesh happens to be selected. If the active mesh has faces and you haven't drawn on it before, it makes a new retopo mesh and leaves the other one alone. To carry on with a retopo you started somewhere else, go into Edit Mode on it before you click Retopo Draw the first time.
 - Moving the mouse over a dense retopo mesh is a lot cheaper. On a sphere with 9,800 faces every mouse move took about 67 ms, and more than 170 ms with Shift or Ctrl held. It's about 20 ms now, whichever key you hold.
 - Every retopo mesh remembers the reference it was drawn on, and Live Conform, Conform Selected, Bridge Selected, Mirror and Surface Offset use that one. Before, they all used whatever Reference was set in the panel, so in a scene with a body and boots a small edit could throw the body's verts onto the boots. Starting Retopo Draw with another Reference ties the mesh to the new one. Meshes from earlier versions follow the panel until you draw on them again.
 - Retopo Draw writes a recovery copy to the temp folder while you draw. Blender pauses its own autosave while the mode is on, so a crash could lose everything since your last save. The copy follows your Auto Save preference and never touches your own file.
