@@ -2,6 +2,8 @@
 """Clicking and dragging what the mouse is on: a click that wobbles changes nothing, a drag is one undo step."""
 import unittest
 
+from mathutils import Matrix
+
 import scenes
 from om3d_retopo_draw import core, draw
 
@@ -139,21 +141,24 @@ class ExtendTest(DragCase):
 
 class JoinTest(unittest.TestCase):
     """Dragging or extending an edge onto a border. Every end with a snap mark becomes part of it."""
-    radius = 12
+    radius, mirror = 12, False
+
+    def reference(self):
+        return scenes.mesh("Wall", [(-3, 0, -3), (3, 0, -3), (3, 0, 3), (-3, 0, 3)], [(0, 1, 2, 3)])
 
     def setUp(self):
         s = scenes.reset()
-        s.reference = scenes.mesh("Wall", [(-3, 0, -3), (3, 0, -3), (3, 0, 3), (-3, 0, 3)], [(0, 1, 2, 3)])
-        s.weld_radius = self.radius
+        s.reference = self.reference()
+        s.weld_radius, s.mirror = self.radius, self.mirror
         self.session = Session()
 
     def tearDown(self):
         self.session.stop()
         scenes.mode("OBJECT")
 
-    def join(self, *quads, start, end, **keys):
-        """Draw these quads, drag from start to end, and return how many snap marks there were just before
-        the release, and how many corners every face has now."""
+    def join(self, *quads, start, end, lift=0.0, **keys):
+        """Draw these quads, lift the first one off the surface, drag from start to end, and return how many
+        snap marks there were just before the release, and how many corners every face has now."""
         self.tearDown()
         self.setUp()
         self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
@@ -164,6 +169,9 @@ class JoinTest(unittest.TestCase):
                     self.session.click(xy)
             self.session.click(((left + right) / 2, (bottom + top) / 2), shift=True)
         self.assertEqual([len(f.verts) for f in self.session.bm.faces], [4] * len(quads))
+        for v in list(self.session.bm.faces)[0].verts:
+            v.co.y -= lift
+        self.session._commit()
         self.session.move(start, **keys)
         self.session.send("LEFTMOUSE", "PRESS", start, **keys)
         for i in range(1, 9):
@@ -214,6 +222,37 @@ class JoinTest(unittest.TestCase):
         self.radius = 20
         self.assertEqual(self.join(self.LONG, (0, 20, 60, 56), start=(0, 38), end=(0, 0)), (2, [3, 5]))
         self.assertEqual(self.loose(), [])
+
+    def off_the_surface(self):
+        """How far the vert that is furthest off lies off the reference."""
+        return max(self.session._surface_dist(v) for v in self.session.bm.verts)
+
+    def test_on_a_round_reference_they_land_on_its_surface(self):
+        """The border runs straight from corner to corner, so in between it lies under the surface."""
+        self.reference = lambda: scenes.sphere("Ball")
+        for keys, corners in (({}, [4, 6]), ({"alt": True}, [4, 4, 6])):
+            with self.subTest(keys):
+                self.assertEqual(self.join((-30, -60, 30, 0), (-15, 30, 15, 60), start=(0, 30), end=(0, 0), **keys),
+                                 (2, corners))
+                self.assertLess(self.off_the_surface(), self.session._surf_eps)
+
+    def test_a_dot_dropped_on_the_centre_line_lands_on_the_surface_and_stays_on_the_line(self):
+        def leaning():      # the nearest point on its surface is not on the centre line
+            ball = scenes.sphere("Ball")
+            ball.data.transform(Matrix.Translation((0.6, 0, 0)))
+            return ball
+        self.reference, self.mirror = leaning, True
+        self.assertEqual(self.join((-60, -30, 0, 30), start=(60, 40), end=(0, 4)), (1, [5]))
+        self.assertLess(self.off_the_surface(), self.session._surf_eps)
+        self.assertEqual(sum(self.session._on_plane(v) for v in self.session.bm.verts), 3)
+
+    def test_on_a_part_that_was_built_off_the_surface_they_stay_on_its_edge(self):
+        for keys, corners in (({}, [4, 6]), ({"alt": True}, [4, 4, 6])):
+            with self.subTest(keys):
+                self.assertEqual(self.join(self.LONG, self.SMALL, start=(0, 40), end=(0, 0), lift=0.2, **keys),
+                                 (2, corners))
+                self.assertEqual(self.loose(), [])
+                self.assertEqual(sum(abs(v.co.y + 0.2) < 1e-5 for v in self.session.bm.verts), 6)
 
 
 class CancelTest(DragCase):

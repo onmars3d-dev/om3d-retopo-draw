@@ -37,6 +37,10 @@ class TopoSymmetryMixin:
     def _on_plane(self, v):
         return abs(self._plane_coord(self._to_world(v))) <= self._plane_eps
 
+    def _on_surface(self, v):
+        d = self._surface_dist(v)
+        return d is not None and d <= self._surf_eps
+
     def _plane_px(self, world):
         """How many px a point on the surface is away from the center line. Negative on the other side."""
         # compare against the center line as it runs over the surface, not the plane
@@ -290,11 +294,18 @@ class TopoSymmetryMixin:
                 bmesh.ops.pointmerge(bm, verts=[hit[1], v], merge_co=hit[1].co.copy())
                 merged += 1
         for e, ends in cuts.items():
+            # The edge is straight, so between two corners on a round surface it runs below it, and the new
+            # vert has to go up. On a part that was built off the surface it stays on the edge.
+            up = all(self._on_surface(u) for u in e.verts)
+            seam = up and self._mirror_on() and all(self._on_plane(u) for u in e.verts)
             a, length, nv = e.verts[0], 1.0, None
             for t, v in sorted(ends, key=lambda end: -end[0]):  # towards a: e is always the piece that's left
                 if length - t > 1e-4:
                     e, nv = bmesh.utils.edge_split(e, a, t / length)
                     length = t
-                bmesh.ops.pointmerge(bm, verts=[nv, v], merge_co=v.co.copy())
+                co = self._to_local(self._snap(self._to_world(v))) if up else v.co.copy()
+                bmesh.ops.pointmerge(bm, verts=[nv, v], merge_co=co)
+                if seam:
+                    self._mirror_fix(nv, locked=True)
                 merged += 1
         return merged
