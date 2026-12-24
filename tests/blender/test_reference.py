@@ -68,12 +68,21 @@ class TwoReferencesTest(unittest.TestCase):
 
     def test_drawing_with_another_reference_moves_the_mesh_to_that_one(self):
         self.s.mirror = True
+        self.s.surface_offset = 0.01
         self.s.reference = self.boots
         scenes.activate(self.retopo)
         self.draw_on_active()
         self.assertEqual(bpy.context.object, self.retopo)
         self.assertEqual(conform.reference_of(self.retopo, self.s), self.boots)
         self.assertEqual(self.retopo.modifiers[mods.MIRROR].mirror_object, self.boots)
+        self.assertEqual(self.retopo.modifiers[mods.OFFSET].target, self.boots)
+
+    def test_picking_another_reference_changes_nothing_on_the_mesh(self):
+        scenes.activate(self.body)
+        self.s.mirror = True  # meant for the next mesh, this one is finished
+        scenes.activate(self.retopo)
+        self.s.reference = self.boots
+        self.assertEqual(len(self.retopo.modifiers), 0)
 
     def test_conform_selected_uses_the_mesh_s_own_reference(self):
         self.s.reference = self.boots
@@ -117,3 +126,28 @@ class TwoReferencesTest(unittest.TestCase):
         bpy.data.objects.remove(self.body)
         before, after = self.nudge((0.02, 0, 0.02))
         self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
+
+
+class NoReferenceOfItsOwnTest(unittest.TestCase):
+    """A retopo mesh from an earlier version, which goes by the Reference in the panel."""
+
+    def setUp(self):
+        self.s = scenes.reset()
+        self.a, self.b = scenes.sphere("A"), scenes.sphere("B", (4, 0, 0))
+        self.retopo = scenes.mesh("Retopo", [(0, -1, 0), (0.1, -1, 0), (0.1, -1, 0.1), (0, -1, 0.1)], [(0, 1, 2, 3)])
+        conform.tag(self.retopo)
+        self.s.reference = self.a
+        self.s.mirror = True
+        self.s.surface_offset = 0.01
+
+    def targets(self):
+        return self.retopo.modifiers[mods.MIRROR].mirror_object, self.retopo.modifiers[mods.OFFSET].target
+
+    def test_mirror_and_offset_follow_the_panel_to_another_reference(self):
+        self.assertEqual(self.targets(), (self.a, self.a))
+        self.s.reference = self.b
+        self.assertEqual(self.targets(), (self.b, self.b))
+
+    def test_mirror_and_offset_stay_when_the_reference_is_cleared(self):
+        self.s.reference = None
+        self.assertEqual(self.targets(), (self.a, self.a))

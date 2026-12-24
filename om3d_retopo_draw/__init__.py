@@ -26,13 +26,18 @@ def _sync_ref_lock(self, context):
     mods.sync_ref_lock(context.scene)
 
 
+def _on_reference_changed(self, context):
+    mods.sync_ref_lock(context.scene)
+    mods.on_reference_changed(self, context)
+
+
 class OM3D_RetopoSettings(bpy.types.PropertyGroup):
     reference: bpy.props.PointerProperty(
         name="Reference",
         description="High poly mesh to draw retopology on",
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
-        update=_sync_ref_lock,
+        update=_on_reference_changed,
     )
     lock_reference: bpy.props.BoolProperty(
         name="Lock Reference", default=True, update=_sync_ref_lock,

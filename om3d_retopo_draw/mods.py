@@ -77,6 +77,14 @@ def on_setting_changed(self, context):
         traceback.print_exc()
 
 
+def on_reference_changed(self, context):
+    """Another Reference was picked. Only matters for a mesh that goes by the panel: one that
+    was drawn on keeps the reference it was drawn on."""
+    obj = retopo_object(context)
+    if self.reference is not None and obj is not None and conform.REF_KEY not in obj:
+        on_setting_changed(self, context)
+
+
 # ---------------------------------------------------------------- Lock Reference
 LOCK_KEY = "om3d_ref_locked"  # scene prop: name of the object we made unselectable
 
