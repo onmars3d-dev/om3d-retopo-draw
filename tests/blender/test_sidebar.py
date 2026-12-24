@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The texts in the sidebar have room at its default width, so Blender doesn't cut them off."""
+import types
+import unittest
+from unittest import mock
+
+import blf
+import bpy
+
+import om3d_retopo_draw as addon
+
+WIDTH = 226  # of a panel's content when the sidebar is 280 px wide, at UI scale 1
+
+
+def pixels(text):
+    blf.size(0, 11)
+    return blf.dimensions(0, text)[0]
+
+
+class Layout:
+    """Stands in for a panel's layout and shares out the width the way Blender does."""
+
+    def __init__(self, kind="column", columns=1, factor=0.0, gap=0):
+        self.kind, self.columns, self.factor, self.gap, self.parts = kind, columns, factor, gap, []
+
+    def _add(self, *how):
+        self.parts.append(Layout(*how))
+        return self.parts[-1]
+
+    def column(self, **_look):
+        return self._add()
+
+    def box(self):
+        return self._add("box")
+
+    def row(self, align=False):
+        return self._add("row", None, 0.0, 0 if align else 8)
+
+    def split(self, factor=0.5, align=False):
+        return self._add("split", 2, factor, 0 if align else 8)
+
+    def grid_flow(self, columns=2, **_look):
+        return self._add("grid", columns, 0.0, 8)
+
+    def separator(self):
+        pass
+
+    def label(self, text="", icon="NONE"):
+        self.parts.append((text, pixels(text) + 20 * (icon != "NONE")))
+
+    def operator(self, idname, text=None, icon="NONE", **_look):
+        if text is None:
+            text = getattr(bpy.ops.om3d, idname.split(".")[1]).get_rna_type().name
+        self.parts.append((text, pixels(text) + 20 * (icon != "NONE") + 5))
+
+    def prop(self, data, name, text=None, **_look):
+        prop = data.bl_rna.properties[name]
+        text = prop.name if text is None else text
+        # the name in front of a pointer field only gets about a quarter of the place
+        self.parts.append((text, pixels(text) * 4 if prop.type == "POINTER" else pixels(text) + 20))
+
+    def cut_off(self, width):
+        """The texts that don't fit when this part of the panel is so many pixels wide."""
+        if self.kind == "box":
+            width -= 10
+        columns = self.columns or len(self.parts)
+        width -= self.gap * (columns - 1)
+        shares = [width / columns] * len(self.parts)
+        if self.kind == "split":
+            shares = [width * self.factor, width * (1.0 - self.factor)]
+        out = []
+        for part, share in zip(self.parts, shares):
+            if isinstance(part, Layout):
+                out += part.cut_off(share)
+            elif part[1] > share:
+                out.append(part[0])
+        return out
+
+
+class SidebarTest(unittest.TestCase):
+    def cut_off(self, panel):
+        layout = Layout()
+        panel.draw(types.SimpleNamespace(layout=layout), bpy.context)
+        self.assertTrue(layout.parts)
+        return layout.cut_off(WIDTH)
+
+    def test_the_panel(self):
+        s, wm = bpy.context.scene.om3d_topo, bpy.context.window_manager
+        for s.extend_key in ("TAB", "ALT"):
+            for wm.om3d_topo_running in (True, False):
+                self.assertEqual(self.cut_off(addon.OM3D_PT_retopo_draw), [])
+
+    def test_the_note_about_the_old_version(self):
+        with mock.patch.object(addon, "old_version", return_value="om3d_topo_draw"):
+            self.assertEqual(self.cut_off(addon.OM3D_PT_retopo_old_version), [])
+        bpy.app.timers.unregister(addon._take_over)

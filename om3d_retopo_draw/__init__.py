@@ -125,9 +125,9 @@ def draw_settings(layout, s):
     box.prop(s, "surface_offset")
     box.prop(s, "snap_edges")
     box.prop(s, "live_conform")
-    row = box.row(align=True)
-    row.operator("om3d.conform_selected", icon="MOD_SHRINKWRAP")
-    row.operator("om3d.bridge_conform", icon="MOD_MESHDEFORM")
+    sub = box.column(align=True)
+    sub.operator("om3d.conform_selected", icon="MOD_SHRINKWRAP")
+    sub.operator("om3d.bridge_conform", icon="MOD_MESHDEFORM")
     box = col.box()
     box.label(text="Display")
     row = box.row(align=True)
@@ -218,8 +218,10 @@ class OM3D_PT_retopo_draw(bpy.types.Panel):
         s = context.scene.om3d_topo
         running = context.window_manager.om3d_topo_running
         col = self.layout.column()
-        row = col.row(align=True)
-        row.prop(s, "reference")
+        split = col.split(factor=0.25, align=True)
+        split.label(text="Reference")
+        row = split.row(align=True)
+        row.prop(s, "reference", text="")
         row.prop(s, "lock_reference", text="",
                  icon="RESTRICT_SELECT_ON" if s.lock_reference else "RESTRICT_SELECT_OFF")
 
@@ -235,34 +237,34 @@ class OM3D_PT_retopo_draw(bpy.types.Panel):
         draw_settings(col, s)
 
         k = ext_key_name(s)
-        sections = (
+        sections = (  # each text gets half the width, about 18 letters in the default sidebar
             ("Off the mesh", (
                 ("LMB", "click to drop dots"),
-                ("LMB drag", "tweak dots (snaps to verts and edges)"),
+                ("LMB drag", "tweak dots (snaps)"),
                 ("Ctrl+Shift+LMB", "delete dots"),
                 (f"{k}+LMB drag", "draw quad strips"),
                 (f"{k}+Wheel", "resize quad strips"),
-                ("Shift+LMB", "click between dots: make a quad"),
+                ("Shift+LMB", "fill between dots"),
                 ("D+LMB drag", "pen loop / strip"),
             )),
             ("On the mesh", (
-                ("LMB drag", "tweak vert / edge / face"),
-                ("Ctrl+LMB", "click edge: insert loop (center snaps)"),
+                ("LMB drag", "grab vert/edge/face"),
+                ("Ctrl+LMB", "insert edge loop"),
                 ("Shift+LMB drag", "relax"),
                 (f"{k}+LMB drag", "extend border edge"),
-                (f"{k}+MMB drag", "extend border edge loop"),
-                (f"Ctrl+{k}+LMB drag", "extend border edge loop"),
-                ("Ctrl+Shift+LMB", "click or drag across faces: delete"),
-                ("Ctrl+Shift+LMB", "click edge: delete edge loop"),
-                ("Ctrl+Shift+MMB drag", "edge: move edge loop"),
+                (f"{k}+MMB drag", "extend border loop"),
+                (f"Ctrl+{k}+LMB drag", "extend border loop"),
+                ("Ctrl+Shift+LMB", "delete faces"),
+                ("Ctrl+Shift+LMB", "delete edge loop"),
+                ("Ctrl+Shift+MMB", "drag an edge loop"),
                 ("Ctrl+Shift+RMB", "options popup"),
                 ("F", "over a hole: grid fill"),
-                ("B, B", "on two borders: bridge"),
+                ("B, B", "bridge two borders"),
             )),
             ("Plain Edit Mode", (
-                ("Live Conform on", "G/R/S, inset, extrude... stay on the surface"),
-                ("Conform Selected", "snap selected verts/edges/faces"),
-                ("Bridge Selected", "bridge two loops, divisions conformed"),
+                ("Live Conform on", "snaps as you edit"),
+                ("Conform Selected", "snap to the surface"),
+                ("Bridge Selected", "bridge two loops"),
             )),
             ("Anywhere", (
                 ("Ctrl+Z", "undo"),
@@ -274,10 +276,11 @@ class OM3D_PT_retopo_draw(bpy.types.Panel):
         box.label(text="Shortcuts", icon="KEYINGSET")
         for title, rows in sections:
             box.label(text=title)
-            grid = box.grid_flow(row_major=True, columns=2, even_columns=False, align=True)
+            lines = box.column(align=True)
             for key, what in rows:
-                grid.label(text=key)
-                grid.label(text=what)
+                split = lines.split(factor=0.5, align=True)
+                split.label(text=key)
+                split.label(text=what)
 
 
 class OM3D_PT_retopo_options(bpy.types.Panel):
