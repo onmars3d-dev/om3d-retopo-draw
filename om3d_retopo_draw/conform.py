@@ -16,8 +16,10 @@ import json
 
 import bpy
 from . import surface
+from . import ties
 
-from .constants import REF_KEY, RETOPO_TAG
+from .ties import is_retopo, reference_of, tag
+
 SNAP_KEYS = ("use_snap", "snap_elements", "use_snap_self", "use_snap_edit", "use_snap_nonedit",
              "use_snap_selectable", "use_snap_translate", "use_snap_rotate", "use_snap_scale",
              "use_snap_project")
@@ -41,28 +43,6 @@ def _edited(context):
     doesn't exist without a window: in a script or timer that has just opened a file."""
     obj = context.view_layer.objects.active
     return obj if obj is not None and obj.mode == "EDIT" else None
-
-
-def reference_of(obj, s):
-    """The mesh this retopo mesh was drawn on. The panel's Reference only counts for a mesh
-    that was never tied to one. None when the reference it was drawn on has been deleted."""
-    if REF_KEY in obj:
-        return obj[REF_KEY]
-    return s.reference
-
-
-def is_retopo(obj, s):
-    if obj is None or obj.type != "MESH" or s is None or not obj.get(RETOPO_TAG):
-        return False
-    return obj != s.reference and reference_of(obj, s) not in (None, obj)
-
-
-def tag(obj, ref=None):
-    """Mark a mesh as retopo, drawn on `ref`."""
-    if obj is not None and obj.type == "MESH":
-        obj[RETOPO_TAG] = True
-        if ref is not None:
-            obj[REF_KEY] = ref
 
 
 def _topo_running(context):
@@ -246,6 +226,7 @@ def on_depsgraph(scene, depsgraph):
         return
     context = bpy.context
     try:
+        ties.watch()
         s = _settings(context)
         obj = _edited(context)
         name = obj.name if obj is not None else None

@@ -14,8 +14,8 @@ from .edit import TopoEditMixin
 from .quad import TopoQuadMixin, QUAD_STATES
 from .symmetry import TopoSymmetryMixin
 from . import mods
-from . import conform
 from . import surface
+from . import ties
 from . import overlay as ov_mod
 
 NAV_EVENTS = {
@@ -157,7 +157,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
         self.uids = context.scene.session_uid, self.obj.session_uid  # they stay the same through undo
-        conform.tag(self.obj, ref)
+        ties.tag(self.obj, ref)
         mods.sync_ref_lock(context.scene)
         try:
             mods.sync(context, self.obj)

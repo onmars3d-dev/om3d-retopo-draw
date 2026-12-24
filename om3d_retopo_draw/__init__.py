@@ -7,6 +7,7 @@ from .operator import OM3D_OT_retopo_draw, OM3D_OT_clear_dots, ext_key_name, old
 from . import mods
 from . import conform
 from . import overlay
+from . import ties
 
 
 def _read_version():
@@ -305,6 +306,7 @@ def _on_load_post(_dummy=None, _other=None):
     """A file was opened: end any session and forget everything about the old file."""
     from . import operator
     operator.shutdown_session()
+    ties.reset_state()
     conform.reset_state()
     overlay.reset_state()
 
@@ -314,6 +316,7 @@ def _start():
         bpy.utils.register_class(c)
     bpy.types.Scene.om3d_topo = bpy.props.PointerProperty(type=OM3D_RetopoSettings)
     bpy.types.WindowManager.om3d_topo_running = bpy.props.BoolProperty(default=False)
+    ties.register()
     conform.register()
     overlay.register()
     if _on_load_post not in bpy.app.handlers.load_post:
@@ -330,6 +333,7 @@ def _stop():
         mods.unlock_all()
     except (AttributeError, RuntimeError):
         pass  # no file data available (Blender is shutting down)
+    ties.unregister()
     conform.unregister()
     overlay.unregister()
     # switched on after this one, the old version has taken over the names they share

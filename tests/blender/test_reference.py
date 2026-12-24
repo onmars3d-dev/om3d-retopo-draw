@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Which reference a retopo mesh belongs to, in a scene with more than one."""
+import contextlib
+import io
+import os
+import tempfile
 import unittest
 
 import bmesh
@@ -8,9 +12,10 @@ from mathutils import Vector
 
 import scenes
 from om3d_retopo_draw import conform, mods
+from om3d_retopo_draw.constants import REF_KEY
 
 
-class TwoReferencesTest(unittest.TestCase):
+class TwoReferencesCase(unittest.TestCase):
     """A body at the origin with a retopo mesh drawn on it, and boots 3 m to the right."""
 
     def setUp(self):
@@ -21,6 +26,9 @@ class TwoReferencesTest(unittest.TestCase):
         self.draw_on_active()
         self.retopo = bpy.context.object
         self.assertNotIn(self.retopo, (self.body, self.boots))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "body.blend")
 
     def tearDown(self):
         scenes.mode("OBJECT")
@@ -52,6 +60,25 @@ class TwoReferencesTest(unittest.TestCase):
         conform._pass()
         return before, bmesh.from_edit_mesh(self.retopo.data).verts[0].co.copy()
 
+    def delete(self, obj):
+        """The way the Delete key does it."""
+        self.s.lock_reference = False
+        obj.hide_select = False
+        scenes.activate(obj)
+        bpy.ops.object.delete()
+
+    def look_up_again(self):
+        """After an undo, or after opening the file, every object is a new one in Python."""
+        self.s = bpy.context.scene.om3d_topo
+        self.retopo = bpy.data.objects["Body_retopo"]
+
+    def save_and_open(self):
+        bpy.ops.wm.save_as_mainfile(filepath=self.path)
+        bpy.ops.wm.open_mainfile(filepath=self.path)
+        self.look_up_again()
+
+
+class TwoReferencesTest(TwoReferencesCase):
     def test_live_conform_keeps_the_mesh_on_the_reference_it_was_drawn_on(self):
         self.s.reference = self.boots
         before, after = self.nudge((0.02, 0, 0.02))
@@ -126,6 +153,91 @@ class TwoReferencesTest(unittest.TestCase):
         bpy.data.objects.remove(self.body)
         before, after = self.nudge((0.02, 0, 0.02))
         self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
+
+
+class ReferenceByNameTest(TwoReferencesCase):
+    """The mesh keeps the name of its reference, not the object: Blender would take the high poly
+    along wherever the low poly goes. The panel shows the boots, so what is found is the mesh's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.s.reference = self.boots
+
+    def reference(self):
+        return conform.reference_of(self.retopo, self.s)
+
+    def test_a_mesh_appended_to_another_file_comes_alone(self):
+        bpy.ops.wm.save_as_mainfile(filepath=self.path)
+        scenes.reset()
+        with bpy.data.libraries.load(self.path) as (_there, here):
+            here.objects = ["Body_retopo"]
+        self.assertEqual([o.name for o in bpy.data.objects], ["Body_retopo"])
+
+    def test_a_deleted_reference_can_be_purged(self):
+        self.delete(self.body)
+        bpy.data.orphans_purge()
+        self.assertNotIn("Body", bpy.data.objects)
+
+    def test_a_renamed_reference_is_still_found(self):
+        self.body.name = "Torso"
+        self.assertEqual(self.reference(), self.body)
+        self.boots.name = "Body"
+        self.assertEqual(self.reference(), self.body)
+        bpy.context.view_layer.update()
+        self.assertEqual(self.reference(), self.body)
+
+    def test_a_rename_is_saved_with_the_file(self):
+        self.save_and_open()
+        bpy.data.objects["Body"].name = "Torso"
+        self.save_and_open()
+        self.assertEqual(self.reference(), bpy.data.objects["Torso"])
+
+    def test_a_rename_made_while_saving_is_saved_too(self):
+        def tidy_names(*_):  # what a studio's own script may do
+            self.body.name = "SM_Body_high"
+        bpy.app.handlers.save_pre.insert(0, tidy_names)  # Blender drops it when it opens the file
+        self.save_and_open()
+        self.assertEqual(self.reference(), bpy.data.objects["SM_Body_high"])
+
+    def test_a_copy_of_the_mesh_follows_a_rename_too(self):
+        scenes.activate(self.retopo)
+        bpy.ops.object.duplicate()
+        copy = bpy.context.object
+        bpy.context.view_layer.update()
+        self.body.name = "Torso"
+        self.assertEqual(conform.reference_of(copy, self.s), self.body)
+        bpy.context.view_layer.update()
+        self.assertEqual([o[REF_KEY] for o in (self.retopo, copy)], ["Torso", "Torso"])
+
+    def test_undo_and_redo_of_a_rename(self):
+        bpy.ops.ed.undo_push(message="before")
+        self.body.name = "Torso"
+        bpy.ops.ed.undo_push(message="Rename")
+        bpy.context.view_layer.update()
+        for step, name in ((bpy.ops.ed.undo, "Body"), (bpy.ops.ed.redo, "Torso")):
+            step()
+            self.look_up_again()
+            self.assertEqual(self.reference(), bpy.data.objects[name])
+            bpy.context.view_layer.update()
+            self.assertEqual(self.reference(), bpy.data.objects[name])
+
+    def test_a_mesh_never_counts_as_its_own_reference(self):
+        self.delete(self.body)
+        bpy.data.orphans_purge()
+        self.retopo.name = "Body"
+        self.assertNotEqual(self.reference(), self.retopo)
+
+    def test_an_object_kept_by_a_build_from_before_this_is_no_problem(self):
+        self.retopo[REF_KEY] = self.body
+        printed = io.StringIO()
+        with contextlib.redirect_stderr(printed):
+            self.nudge((0.02, 0, 0.02))
+            scenes.mode("OBJECT")
+            self.body.name = "Torso"
+            bpy.context.view_layer.update()
+            self.save_and_open()
+            self.assertEqual(self.reference(), self.s.reference)
+        self.assertEqual(printed.getvalue(), "")
 
 
 class NoReferenceOfItsOwnTest(unittest.TestCase):

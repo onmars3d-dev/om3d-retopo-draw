@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirror and Surface Offset modifiers on the retopo mesh."""
 import bpy
-from . import conform
 from . import surface
+from . import ties
+
+from .constants import REF_KEY, RETOPO_TAG
 
 MIRROR = "OM3D Mirror"
 OFFSET = "OM3D Offset"
-
-
-from .constants import RETOPO_TAG
 
 
 def retopo_object(context):
@@ -18,7 +17,7 @@ def retopo_object(context):
     s = context.scene.om3d_topo
     obj = context.view_layer.objects.active
     if (obj is None or obj.type != "MESH" or not obj.get(RETOPO_TAG)
-            or obj in (s.reference, conform.reference_of(obj, s))):
+            or obj in (s.reference, ties.reference_of(obj, s))):
         return None
     return obj
 
@@ -36,7 +35,7 @@ def sync(context, obj=None):
     obj = obj or retopo_object(context)
     if obj is None:
         return
-    ref = conform.reference_of(obj, s)
+    ref = ties.reference_of(obj, s)
 
     m = obj.modifiers.get(MIRROR)
     if s.mirror and ref is not None:
@@ -82,7 +81,7 @@ def on_reference_changed(self, context):
     one that was drawn on keeps the reference it was drawn on."""
     sync_ref_lock(self.id_data)
     obj = retopo_object(context)
-    if self.reference is not None and obj is not None and conform.REF_KEY not in obj:
+    if self.reference is not None and obj is not None and REF_KEY not in obj:
         on_setting_changed(self, context)
 
 
