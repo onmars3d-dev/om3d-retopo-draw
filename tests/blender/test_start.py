@@ -84,6 +84,13 @@ class ReferenceSwitchedOffTest(StartCase):
             setattr(owner, switch, False)
         self.assertEqual(self.session.start(), {"RUNNING_MODAL"})
 
+    def test_also_when_you_were_sculpting_it(self):
+        scenes.mode("SCULPT")
+        self.ref.hide_viewport = True
+        self.assertEqual(self.session.start(), {"CANCELLED"})
+        self.assertIn("'High' is switched off in the Outliner", self.session.reports[-1])
+        self.ref.hide_viewport = False
+
     def test_a_reference_that_was_deleted_gets_another_message(self):
         self.s.surface_offset = 0.01  # its modifier keeps the deleted object in use
         self.session.start()
@@ -111,3 +118,40 @@ class ReferenceSwitchedOffTest(StartCase):
         self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
         self.session.click((0, 0))
         self.assertAlmostEqual(list(self.session.bm.verts)[0].co.length, 1.0, delta=0.02)
+
+
+class MeshSwitchedOffTest(StartCase):
+    """The same with the monitor icon of the mesh that is active. Blender can't change its mode then."""
+
+    def start_and_switch_on(self, obj):
+        before = set(bpy.data.objects)
+        self.assertEqual(self.session.start(), {"CANCELLED"})
+        self.assertIn(f"'{obj.name}' is switched off in the Outliner", self.session.reports[-1])
+        self.assertEqual(set(bpy.data.objects), before)
+        self.assertFalse(self.session.ctx.window_manager.om3d_topo_running)
+        obj.hide_viewport = False
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+
+    def test_a_retopo_mesh(self):
+        for mode in ("OBJECT", "SCULPT"):
+            retopo = scenes.mesh("Retopo " + mode, [(0, -1, 0)])
+            scenes.mode(mode)
+            retopo.hide_viewport = True
+            self.start_and_switch_on(retopo)
+            self.assertEqual(self.session.obj, retopo)
+            self.session.stop()
+            scenes.mode("OBJECT")
+
+    def test_another_prop_only_matters_while_you_are_sculpting_it(self):
+        prop = scenes.sphere("Prop", (5, 0, 0), sub=2)
+        prop.hide_viewport = True
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.assertEqual(self.session.obj.name, "High_retopo")
+        self.session.stop()
+        scenes.mode("OBJECT")
+        prop.hide_viewport = False
+        scenes.activate(prop)
+        scenes.mode("SCULPT")
+        prop.hide_viewport = True
+        self.start_and_switch_on(prop)
+        self.assertNotEqual(self.session.obj, prop)

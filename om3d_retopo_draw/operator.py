@@ -139,7 +139,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if ref is None or ref.type != "MESH":
             self.report({"WARNING"}, "Pick a reference mesh in the OM3D sidebar tab first")
             return {"CANCELLED"}
-        if context.active_object == ref and ref.mode != "OBJECT":
+        if context.active_object == ref and ref.mode != "OBJECT" and not ref.hide_viewport:
             bpy.ops.object.mode_set(mode="OBJECT")  # so the tree has its latest edits
         # always a new tree at the start of a session; Live Conform then shares it
         self.surface = surface.get(context, ref, fresh=True)
@@ -159,6 +159,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         elif active != ref and _is_prop(active):
             self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
+        if self.obj is None:
+            self.report({"WARNING"}, f"'{active.name}' is switched off in the Outliner (monitor icon). "
+                                     "Switch it on first")
+            return {"CANCELLED"}
         self.uids = context.scene.session_uid, self.obj.session_uid  # they stay the same through undo
         drawn_before = self.obj.get(RETOPO_TAG)
         ties.tag(self.obj, ref)
@@ -239,6 +243,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self._finish(context)
 
     def _get_or_create_retopo(self, context, ref):
+        """The mesh to draw on, in Edit Mode. None when Blender can't change the mode of the active
+        object, because its monitor icon is off."""
         obj = context.active_object
         # never draw into the reference: not the object, not a linked duplicate sharing its
         # mesh, and not library data (edits there are lost on reload). Nor into a prop that
@@ -246,6 +252,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         unusable = (obj is None or obj == ref or obj.type != "MESH" or obj.data == ref.data
                     or obj.library is not None or obj.data.library is not None or _is_prop(obj)
                     or ties.other_reference(obj, ref, context.scene) is not None)
+        if obj is not None and obj.hide_viewport and obj.mode != ("OBJECT" if unusable else "EDIT"):
+            return None
         if obj is not None and obj.mode != "OBJECT" and unusable:
             bpy.ops.object.mode_set(mode="OBJECT")
         if unusable:

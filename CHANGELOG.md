@@ -23,6 +23,7 @@
 - You can draw in the view of an orthographic camera (Numpad 0). Every click missed the model there, without a message.
 - Extending a border edge straight off the model (Alt+drag past its outline) no longer adds a face without area, with two new verts on top of the old ones. Nothing is added now, and when only one end finds no surface you get a triangle.
 - Faces and edges you hid with H are left alone. The mouse still found them, so you could drag or delete a face you couldn't see.
+- Clicking Retopo Draw while the retopo mesh itself is switched off in the Outliner (its monitor icon) now tells you so. It stopped with a Python error before.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
 - Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
