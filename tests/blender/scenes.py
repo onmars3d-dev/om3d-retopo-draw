@@ -5,6 +5,7 @@ Blender has no region data in background mode, so Session borrows the operator's
 and gets a stand-in viewport: a front view, orthographic, 1000 x 800 px, 200 px per metre,
 with the world origin in the middle. Everything else (scene, meshes, handlers) is real.
 """
+import math
 import types
 
 import bpy
@@ -40,9 +41,20 @@ def sphere(name, loc=(0, 0, 0), radius=1.0, sub=4):
 
 
 def uv_sphere(name, rings):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=2 * rings, ring_count=rings, radius=1)
-    bpy.context.object.name = name
-    return bpy.context.object
+    """A unit sphere, rings x 2 rings faces. Built here because Blender's own puts its faces in
+    another order on every run."""
+    n = 2 * rings
+    verts = [(0, 0, 1)]
+    for i in range(1, rings):
+        z, r = math.cos(math.pi * i / rings), math.sin(math.pi * i / rings)
+        verts += [(r * math.cos(math.pi * j / rings), r * math.sin(math.pi * j / rings), z) for j in range(n)]
+    verts.append((0, 0, -1))
+
+    def at(i, j):
+        return 0 if i == 0 else len(verts) - 1 if i == rings else 1 + (i - 1) * n + j % n
+    faces = [tuple(dict.fromkeys((at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1))))
+             for i in range(rings) for j in range(n)]
+    return mesh(name, verts, faces)
 
 
 def mesh(name, verts, faces=()):

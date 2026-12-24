@@ -94,10 +94,11 @@ def pick_vert(proj, mouse, radius, exclude=()):
     return best
 
 
-def pick_edge(proj, mouse, radius, open_only=False):
-    """Nearest edge (both verts projected) under the mouse. Returns (edge, t)."""
+def edges_near(proj, mouse, radius, open_only=False):
+    """[(distance, t, edge)] for the edges within reach of the mouse, nearest first.
+    Both verts have to be projected."""
     seen = set()
-    best, best_d, best_t = None, radius, 0.5
+    hits = []
     for v in proj:
         for e in v.link_edges:
             if e in seen:
@@ -109,13 +110,16 @@ def pick_edge(proj, mouse, radius, open_only=False):
             if a is None or b is None:
                 continue
             d, t = segment_param(mouse, a, b)
-            if d <= best_d:
-                best, best_d, best_t = e, d, t
-    return best, best_t
+            if d <= radius:
+                hits.append((d, t, e))
+    hits.sort(key=lambda h: h[0])
+    return hits
 
 
-def pick_open_edge(proj, mouse, radius):
-    return pick_edge(proj, mouse, radius, open_only=True)[0]
+def pick_edge(proj, mouse, radius, open_only=False):
+    """Nearest edge (both verts projected) under the mouse. Returns (edge, t)."""
+    hits = edges_near(proj, mouse, radius, open_only)
+    return (hits[0][2], hits[0][1]) if hits else (None, 0.5)
 
 
 def pick_face(proj, mouse):
@@ -144,17 +148,18 @@ def _has_flat_corner(poly):
     return False
 
 
-def find_fill_quad(bm, proj, mouse, radius, max_candidates=8, accept=None):
+def find_fill_quad(bm, proj, mouse, radius, max_candidates=8, accept=None, visible=lambda v: True):
     """Best quad of open verts surrounding the mouse, or None.
 
     Returns verts ordered around the quad. Rejects quads that would
     duplicate a face, cross an existing edge, overlap an existing face,
-    or attach to an edge that already has two faces.
+    or attach to an edge that already has two faces. `visible` is only asked
+    about the few verts that matter, since it casts a ray.
     """
     cands = [(v, co) for v, co in proj.items()
              if is_open_vert(v) and (co - mouse).length <= radius]
     cands.sort(key=lambda c: (c[1] - mouse).length)
-    cands = cands[:max_candidates]
+    cands = list(itertools.islice((c for c in cands if visible(c[0])), max_candidates))
     if len(cands) < 4:
         return None
 
@@ -162,7 +167,7 @@ def find_fill_quad(bm, proj, mouse, radius, max_candidates=8, accept=None):
     face_polys = []
     for f in nearby_faces:
         poly = [proj.get(v) for v in f.verts]
-        if None in poly:
+        if None in poly or not all(visible(v) for v in f.verts):
             continue
         if point_in_poly(mouse, poly):
             return None  # hovering an existing face

@@ -84,8 +84,7 @@ class TopoToolsMixin:
     def _pick_border(self):
         s = self.settings
         self._project_all()
-        near = self._visible_near(s.fill_radius)
-        return core.pick_open_edge(near, self.mouse, s.pick_radius * 2)
+        return self._pick_visible_edge(s.pick_radius * 2, open_only=True)[0]
 
     # ------------------------------------------------------------ modal for tool states
     def _modal_tool(self, event):
@@ -181,9 +180,10 @@ class TopoToolsMixin:
             self._bridge_commit()
 
     # ------------------------------------------------------------ grid fill
-    def _hole_under_mouse(self, near):
-        """The closed hole whose outline surrounds the mouse (smallest one), or None."""
-        seen, best = set(), None
+    def _hole_under_mouse(self, near, visible=lambda v: True):
+        """The closed hole whose outline surrounds the mouse (smallest one), or None. A hole
+        that is mostly hidden is on the far side: it only counts when there is no other."""
+        seen, best, best_key, mouse = set(), None, None, self.mouse
         for v in near:
             for e in v.link_edges:
                 if e in seen or len(e.link_faces) != 1:
@@ -198,14 +198,16 @@ class TopoToolsMixin:
                     if x is not None:
                         seen.add(x)
                 poly = [self.proj.get(w) for w in loop]
-                if None in poly or not core.point_in_poly(self.mouse, poly):
+                if None in poly or not core.point_in_poly(mouse, poly):
                     continue
                 if self._is_outer_border(loop):
                     continue
                 if self._on_mirror_seam(loop):
                     continue  # the open side along the symmetry line isn't a hole
-                if best is None or n < len(best):
-                    best = loop
+                shown = [visible(w) for w in loop if w in near]
+                key = (sum(shown) * 2 < len(shown), n)
+                if any(shown) and (best is None or key < best_key):
+                    best, best_key = loop, key
         return best
 
     def _on_mirror_seam(self, loop):

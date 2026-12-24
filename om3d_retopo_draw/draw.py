@@ -22,6 +22,7 @@ COL_MARK = (0.2, 1.0, 0.95, 1.0)
 COL_SNAP = (1.0, 0.35, 0.85, 1.0)
 
 DIRTY = [True]  # set by the operator and a depsgraph handler when the mesh changes
+CHANGES = [0]  # goes up with every mesh change; screen positions are kept until it does
 EXTERNAL = [False]  # set on any depsgraph update; Retopo Draw then checks for off-surface verts
 LAST_ERROR = [None]  # last draw exception, printed once instead of every frame
 

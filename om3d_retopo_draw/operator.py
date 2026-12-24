@@ -43,6 +43,7 @@ def status_text(settings):
 
 def _mark_dirty(_scene=None, _depsgraph=None):
     draw.DIRTY[0] = True
+    draw.CHANGES[0] += 1
     draw.EXTERNAL[0] = True
 
 
@@ -136,6 +137,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.tab_held = False
         self.mouse = self._event_mouse(event)
         self.proj = {}
+        self.proj_key = None
         self.hint = ""
         self.show_brush = False
         self.ext = None
@@ -228,11 +230,13 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         bm = self._bm
         if bm is None or not bm.is_valid:
             bm = self._bm = bmesh.from_edit_mesh(self.obj.data)
+            draw.CHANGES[0] += 1
         return bm
 
     def _commit(self, topology=True):
         bmesh.update_edit_mesh(self.obj.data, loop_triangles=topology, destructive=topology)
         draw.DIRTY[0] = True
+        draw.CHANGES[0] += 1
 
     def _undo_push(self, what):
         try:
@@ -294,24 +298,29 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         return self.surface.visible(world, origin)
 
     def _project_all(self):
-        proj = {}
+        """Screen position of every vert in view. Kept until the mesh, the object or the view
+        changes, so call _commit after moving verts."""
+        bm = self.bm
         w, h = self.region.width, self.region.height
-        mw = self.obj.matrix_world
-        for v in self.bm.verts:
+        view, mw = self.rv3d.perspective_matrix.copy(), self.obj.matrix_world.copy()
+        # the counts and is_valid catch verts made or removed since the last _commit
+        key = (draw.CHANGES[0], len(bm.verts), len(bm.edges), len(bm.faces), w, h, view, mw)
+        if key == self.proj_key and all(v.is_valid for v in self.proj):
+            return
+        self.proj_key = key
+        proj = {}
+        # view3d_utils.location_3d_to_region_2d, without reading the region again per vert
+        full = view @ mw
+        for v in bm.verts:
             if v.hide:
                 continue
-            co = view3d_utils.location_3d_to_region_2d(self.region, self.rv3d, mw @ v.co)
-            if co is None or not (0 <= co.x <= w and 0 <= co.y <= h):
+            p = full @ v.co.to_4d()
+            if p.w <= 0.0:
                 continue
-            proj[v] = co
+            x, y = (1.0 + p.x / p.w) * w * 0.5, (1.0 + p.y / p.w) * h * 0.5
+            if 0 <= x <= w and 0 <= y <= h:
+                proj[v] = Vector((x, y))
         self.proj = proj
-
-    def _visible_near(self, radius):
-        out = {}
-        for v, co in self.proj.items():
-            if (co - self.mouse).length <= radius and self._visible(self._to_world(v), co):
-                out[v] = co
-        return out
 
     def rebuild_overlay(self):
         """Called from the draw callback when the mesh changed."""
@@ -397,8 +406,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                     self.hint = (f"DELETE EDGE LOOP ({len(info[0])} edges): click   "
                                  f"LMB drag: delete faces   MMB drag: move loop")
         elif ext:
-            near = self._visible_near(s.fill_radius)
-            edge = core.pick_open_edge(near, self.mouse, s.pick_radius)
+            edge, _t = self._pick_visible_edge(s.pick_radius, open_only=True)
             if edge is not None:
                 self.ext_edge = edge
                 if ctrl:
@@ -415,8 +423,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 self.hint = (f"{k}+drag: draw a quad strip ({s.strip_width}px)   {k}+Wheel: strip width   "
                              f"hover a border edge to extend")
         elif ctrl:
-            near = self._visible_near(s.fill_radius)
-            edge, t = core.pick_edge(near, self.mouse, s.pick_radius * 2)
+            edge, t = self._pick_visible_edge(s.pick_radius * 2)
             self.hint = "INSERT LOOP: hover an edge, click to cut"
             if edge is not None:
                 t = min(max(t, 0.05), 0.95)
@@ -438,15 +445,15 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 self.draw_lines_kind = "RING"
         elif shift:
             self.hint = "FILL: click   RELAX: drag"
-            near = self._visible_near(s.fill_radius)
-            hole = self._hole_under_mouse(near)
+            near, sees = self._near(s.fill_radius), self._sees()
+            hole = self._hole_under_mouse(near, sees)
             if hole is None:
-                quad = core.find_fill_quad(self.bm, near, self.mouse, s.fill_radius)
+                quad = core.find_fill_quad(self.bm, near, self.mouse, s.fill_radius, visible=sees)
             else:
                 # inside a bigger hole only quads that clearly belong win over the hole
                 # fill: one using your dot, or one closing a notch (3 border edges + 1 new)
                 quad = core.find_fill_quad(
-                    self.bm, near, self.mouse, s.fill_radius,
+                    self.bm, near, self.mouse, s.fill_radius, visible=sees,
                     accept=lambda vs, reuse: reuse >= 3 or any(not v.link_edges for v in vs))
             if quad is not None:
                 self.fill_quad = quad
@@ -535,11 +542,12 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         co = self.proj.get(v)
         if co is None:
             return None
+        r = self.settings.weld_radius
         cands = {u: c for u, c in self.proj.items()
                  if u not in exclude and u is not v
-                 and (c - co).length <= self.settings.weld_radius
+                 and (c - co).length <= r
                  and self._visible(self._to_world(u), c)}
-        target = core.pick_vert(cands, co, self.settings.weld_radius)
+        target = core.pick_vert(cands, co, r)
         if target is not None:
             bmesh.ops.pointmerge(self.bm, verts=[v, target], merge_co=target.co.copy())
         return target
@@ -676,14 +684,12 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         r = float(s.relax_radius)
         self._project_all()
         weights = {}
-        for v, co in self.proj.items():
-            d = (co - self.mouse).length
-            if d > r or not v.link_edges:
+        mouse, strength = self.mouse, s.relax_strength
+        for v, co in self._near(r).items():
+            if not v.link_edges or not self._visible(self._to_world(v), co):
                 continue
-            if not self._visible(self._to_world(v), co):
-                continue
-            f = 1.0 - d / r
-            weights[v] = f * f * (3.0 - 2.0 * f) * s.relax_strength
+            f = 1.0 - (co - mouse).length / r
+            weights[v] = f * f * (3.0 - 2.0 * f) * strength
         new = core.relax_positions(weights, s.relax_border)
         if not new:
             return

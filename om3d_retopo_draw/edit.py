@@ -12,7 +12,28 @@ class TopoEditMixin:
 
     # ------------------------------------------------------------ picking
     def _near(self, radius):
-        return {v: co for v, co in self.proj.items() if (co - self.mouse).length <= radius}
+        mouse = self.mouse  # read once: reading an attribute of a running operator is slow
+        return {v: co for v, co in self.proj.items() if (co - mouse).length <= radius}
+
+    def _sees(self):
+        """A function telling whether a projected vert is visible. It casts one ray per vert it
+        is asked about, so ask about the verts that matter, not about every vert in reach."""
+        known = {}
+
+        def sees(v):
+            if v not in known:
+                known[v] = self._visible(self._to_world(v), self.proj[v])
+            return known[v]
+        return sees
+
+    def _pick_visible_edge(self, radius, open_only=False):
+        """Nearest edge with both ends visible. Returns (edge, t)."""
+        sees = self._sees()
+        near = self._near(self.settings.fill_radius)
+        for _d, t, e in core.edges_near(near, self.mouse, radius, open_only):
+            if sees(e.verts[0]) and sees(e.verts[1]):
+                return e, t
+        return None, 0.5
 
     def _point_visible(self, world, slack):
         """Is a point on an edge/face visible? Flat edges and faces dip under a curved
@@ -29,11 +50,11 @@ class TopoEditMixin:
     def _pick_any(self):
         """Visible vert under the mouse, else edge, else face. Returns (vert, edge, face)."""
         s = self.settings
-        near = self._near(s.pick_radius * 2)
-        vis = {v: co for v, co in near.items() if self._visible(self._to_world(v), co)}
-        v = core.pick_vert(vis, self.mouse, s.pick_radius)
+        mouse, sees = self.mouse, self._sees()
+        near = self._near(s.pick_radius)
+        v = next((v for v in sorted(near, key=lambda v: (near[v] - mouse).length) if sees(v)), None)
         wide = self._near(s.fill_radius)
-        e, t = core.pick_edge(wide, self.mouse, s.pick_radius)
+        e, t = core.pick_edge(wide, mouse, s.pick_radius)
         if e is not None:
             a, b = self._to_world(e.verts[0]), self._to_world(e.verts[1])
             if not self._point_visible((a + b) * 0.5, (a - b).length * 0.5):
@@ -43,7 +64,7 @@ class TopoEditMixin:
             return None, e, None
         if v is not None:
             return v, None, None
-        f = core.pick_face(wide, self.mouse)
+        f = core.pick_face(wide, mouse)
         if f is not None:
             mw = self.obj.matrix_world
             slack = max(((mw @ x.verts[0].co) - (mw @ x.verts[1].co)).length for x in f.edges) * 0.5

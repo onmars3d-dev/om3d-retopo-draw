@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Moving the mouse over a dense retopo mesh is a lot cheaper. On a sphere with 9,800 faces every mouse move took about 67 ms, and more than 170 ms with Shift or Ctrl held. It's about 20 ms now, whichever key you hold.
 - Every retopo mesh remembers the reference it was drawn on, and Live Conform, Conform Selected, Bridge Selected, Mirror and Surface Offset use that one. Before, they all used whatever Reference was set in the panel, so in a scene with a body and boots a small edit could throw the body's verts onto the boots. Starting Retopo Draw with another Reference ties the mesh to the new one. Meshes from earlier versions follow the panel until you draw on them again.
 - Retopo Draw writes a recovery copy to the temp folder while you draw. Blender pauses its own autosave while the mode is on, so a crash could lose everything since your last save. The copy follows your Auto Save preference and never touches your own file.
 - Switching to another workspace, or closing the viewport you were drawing in, now ends Retopo Draw. Before, it kept running unseen and clicks elsewhere could still add verts to the retopo mesh.
