@@ -87,7 +87,7 @@ def front_view():
     window = Matrix.Diagonal((2 * PX / W, 2 * PX / H, -0.002, 1.0))
     return types.SimpleNamespace(is_perspective=False, view_perspective="ORTHO", view_matrix=view,
                                  perspective_matrix=window @ view, view_distance=10.0,
-                                 view_rotation=view.to_quaternion().inverted())
+                                 view_rotation=view.to_quaternion().inverted(), lock_rotation=False)
 
 
 class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):

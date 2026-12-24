@@ -161,6 +161,27 @@ def _draw_view(op):
 
 
 # ---------------------------------------------------------------- 2D overlay
+def free_part(area, region):
+    """(left, bottom, right, top) of what the sidebar, the toolbar and the headers leave free of a
+    viewport, in its own pixels. Worked out the way Blender does it (region_visible_rect_calc)."""
+    left, bottom, right, top = region.x, region.y, region.x + region.width, region.y + region.height
+    for r in area.regions:
+        x0, y0, x1, y1 = r.x, r.y, r.x + r.width, r.y + r.height
+        if (r.type in {"WINDOW", "HUD"} or min(r.width, r.height) <= 1  # 1 px: switched off
+                or x0 >= right or x1 <= left or y0 >= top or y1 <= bottom):
+            continue
+        if r.type in {"UI", "TOOLS"}:
+            if abs(x0 - left) < 2:
+                left = x1
+            elif abs(x1 - right) < 2:
+                right = x0
+        elif abs(y0 - bottom) < 2:
+            bottom = y1
+        elif abs(y1 - top) < 2:
+            top = y0
+    return left - region.x, bottom - region.y, right - region.x, top - region.y
+
+
 def draw_px(op):
     try:
         _draw_px(op)
@@ -181,14 +202,7 @@ def _draw_px(op):
         return
     region = ctx.region
     w, h = region.width, region.height
-
-    # visible-area bounds (skip the overlapping sidebar / toolbar)
-    x0, x1 = 0, w
-    for r in op.area.regions:
-        if r.type == "UI" and r.width > 1 and r.x > region.x:
-            x1 = min(x1, r.x - region.x)
-        if r.type == "TOOLS" and r.width > 1:
-            x0 = max(x0, r.x + r.width - region.x)
+    x0, _bottom, x1, top = free_part(op.area, region)
 
     gpu.state.blend_set("ALPHA")
     sh = _shader("POLYLINE_UNIFORM_COLOR")
@@ -210,11 +224,7 @@ def _draw_px(op):
     title = "RETOPO DRAW MODE"
     tw, th = blf.dimensions(font, title)
     cx = (x0 + x1) * 0.5
-    top = 0  # headers overlap the top of the viewport region
-    for r in op.area.regions:
-        if r.type in {"HEADER", "TOOL_HEADER"} and r.y >= region.y + h * 0.5:
-            top += r.height
-    y = h - top - 34
+    y = top - 34
     # dark pill behind the label so it reads on any background
     bw = max(tw, blf.dimensions(font, op.hint)[0] * 0.7 if op.hint else 0) + 36
     bh = 54 if op.hint else 32

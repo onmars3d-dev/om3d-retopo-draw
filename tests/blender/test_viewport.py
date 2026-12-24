@@ -36,6 +36,44 @@ class LastOperationPanelTest(ViewportCase):
         self.assertEqual(self.verts(), 1)
 
 
+class NavigationGizmoTest(ViewportCase):
+    BALL, ZOOM, PERSPECTIVE = (450, 350), (478, 295), (478, 205)   # with the default size, no sidebar
+
+    def setUp(self):
+        super().setUp()
+        self.space = types.SimpleNamespace(show_gizmo=True, show_gizmo_navigate=True)
+        self.session.view.spaces.active = self.space
+        self.session.start()
+
+    def goes_to_blender(self, xy):
+        result = self.session.send("LEFTMOUSE", "PRESS", xy)
+        self.session.send("LEFTMOUSE", "RELEASE", xy)
+        return result == {"PASS_THROUGH"}
+
+    def test_the_ball_and_the_buttons_under_it_work(self):
+        for where in (self.BALL, (450 + 38, 350), self.ZOOM, self.PERSPECTIVE):
+            self.assertTrue(self.goes_to_blender(where), where)
+        for where in ((450 - 45, 350), (450, 295), (478, 185), (478, 160)):
+            self.assertFalse(self.goes_to_blender(where), where)
+
+    def test_it_sits_next_to_the_sidebar_and_under_the_headers(self):
+        self.region("HEADER", 0, 774, 1000, 26)
+        self.region("TOOL_HEADER", 0, 748, 1000, 26)
+        self.region("TOOLS", 0, 0, 56, 748)
+        self.region("UI", 720, 0, 280, 748)
+        for x, y in (self.BALL, self.ZOOM, self.PERSPECTIVE):
+            self.assertTrue(self.goes_to_blender((x - 280, y - 52)))
+            self.assertFalse(self.goes_to_blender((x - 380, y - 52)))
+
+    def test_only_what_is_shown(self):
+        self.session.region.data.lock_rotation = True     # Quad View: no camera and perspective buttons
+        self.assertTrue(self.goes_to_blender(self.ZOOM))
+        self.assertFalse(self.goes_to_blender(self.PERSPECTIVE))
+        self.space.show_gizmo_navigate = False
+        self.assertFalse(self.goes_to_blender(self.BALL))
+        self.assertFalse(self.goes_to_blender(self.ZOOM))
+
+
 class QuadViewTest(ViewportCase):
     def test_a_dot_lands_under_the_mouse_in_every_view(self):
         self.session.start()

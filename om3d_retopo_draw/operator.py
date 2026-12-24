@@ -712,7 +712,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     # ------------------------------------------------------------ modal
     def _in_viewport(self, event):
-        """Is the mouse on the drawing, and not on one of Blender's panels?
+        """Is the mouse on the drawing, and not on one of Blender's panels or its navigation gizmo?
         Only asked between two actions, so the session also moves on to the view the mouse is in:
         Quad View has four, and closing it removes three of them."""
         x, y = event.mouse_x, event.mouse_y
@@ -721,7 +721,28 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return False
         if self.region != under[0]:
             self.region, self.rv3d = under[0], under[0].data
-        return True
+        return not self._on_gizmo(event)
+
+    def _on_gizmo(self, event):
+        """Blender's navigation gizmo at the top right: the ball with the axes, and the buttons under
+        it. They are laid out here the way Blender does it (view3d_gizmo_navigate.cc)."""
+        space, prefs = self.area.spaces.active, bpy.context.preferences
+        if space is None or not (space.show_gizmo and space.show_gizmo_navigate):
+            return False
+        view, scale = prefs.view, prefs.system.ui_scale or 1.0
+        _left, _bottom, right, top = draw.free_part(self.area, self.region)
+        mouse, axes = self._event_mouse(event), view.mini_axis_type
+        radius, step = view.gizmo_size_navigate_v3d / 2 * scale, 30.0 * scale
+        away = radius + 10.0 * scale
+        if axes == "GIZMO" and (mouse - Vector((right - away, top - away))).length <= radius:
+            return True
+        if not view.show_navigate_ui:
+            return False
+        first = top - {"GIZMO": away * 2.1, "NONE": step * 0.75}.get(
+            axes, 50.0 * scale + 2.0 * view.mini_axis_size * prefs.system.pixel_size)
+        last = first - step * (1 if self.rv3d.lock_rotation else 3)  # zoom and pan, then camera and perspective
+        return (abs(mouse.x - (right - step * 0.75)) <= 14.0 * scale
+                and last - 14.0 * scale <= mouse.y <= first + 14.0 * scale)
 
     def modal(self, context, event):
         try:
