@@ -165,12 +165,23 @@ def _key(ref):
 
 def get(context, ref, fresh=False):
     """The Surface for this reference. It is rebuilt when the reference is replaced or
-    moved, when forget() was called, or when fresh is True."""
+    moved, when forget() was called, or when fresh is True. None when Blender has no mesh for
+    the reference because it is switched off (hidden with H is fine): see problem()."""
     key = _key(ref)
     if fresh or _cache["surface"] is None or _cache["key"] != key:
-        _cache["surface"] = Surface(ref, context.evaluated_depsgraph_get())
+        try:
+            _cache["surface"] = Surface(ref, context.evaluated_depsgraph_get())
+        except ValueError:
+            return None
         _cache["key"] = key
     return _cache["surface"]
+
+
+def problem(context, ref):
+    """What to tell the artist when there is no Surface for the reference."""
+    if ref.name not in context.scene.objects:
+        return f"The reference '{ref.name}' isn't in this scene any more. Pick it again"
+    return f"The reference '{ref.name}' is switched off in the Outliner (monitor icon or collection). Switch it on first"
 
 
 def source():

@@ -2,6 +2,7 @@
 """Which mesh a session draws into, and when it refuses to start."""
 import unittest
 
+import bmesh
 import bpy
 
 import scenes
@@ -57,3 +58,56 @@ class TargetMeshTest(StartCase):
             self.session.stop()
             scenes.mode("OBJECT")
         self.assertEqual(self.session.reports, [])
+
+
+class ReferenceSwitchedOffTest(StartCase):
+    """Off in the Outliner: the monitor icon of the object or its collection, or the checkbox
+    of the collection."""
+
+    def setUp(self):
+        super().setUp()
+        self.coll = bpy.data.collections.new("High poly")
+        bpy.context.scene.collection.children.link(self.coll)
+        bpy.context.collection.objects.unlink(self.ref)
+        self.coll.objects.link(self.ref)
+        layer = bpy.context.view_layer.layer_collection.children["High poly"]
+        self.switches = ((self.ref, "hide_viewport"), (self.coll, "hide_viewport"), (layer, "exclude"))
+
+    def test_you_get_a_message_and_nothing_is_made(self):
+        before = set(bpy.data.objects)
+        for owner, switch in self.switches:
+            setattr(owner, switch, True)
+            self.assertEqual(self.session.start(), {"CANCELLED"}, switch)
+            self.assertIn("'High' is switched off in the Outliner", self.session.reports[-1])
+            self.assertEqual(set(bpy.data.objects), before)
+            self.assertEqual(bpy.context.mode, "OBJECT")
+            setattr(owner, switch, False)
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"})
+
+    def test_a_reference_that_was_deleted_gets_another_message(self):
+        self.s.surface_offset = 0.01  # its modifier keeps the deleted object in use
+        self.session.start()
+        self.session.stop()
+        scenes.mode("OBJECT")
+        self.s.lock_reference = False
+        scenes.activate(self.ref)
+        bpy.ops.object.delete()
+        self.assertEqual(self.session.start(), {"CANCELLED"})
+        self.assertIn("'High' isn't in this scene any more", self.session.reports[-1])
+
+    def test_edits_made_just_before_starting_count(self):
+        scenes.activate(self.ref)
+        scenes.mode("EDIT")
+        bm = bmesh.from_edit_mesh(self.ref.data)
+        for v in bm.verts:
+            v.co *= 1.5
+        bmesh.update_edit_mesh(self.ref.data)
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.session.click((0, 0))
+        self.assertAlmostEqual(list(self.session.bm.verts)[0].co.length, 1.5, delta=0.03)
+
+    def test_a_reference_hidden_with_h_still_works(self):
+        self.ref.hide_set(True)
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.session.click((0, 0))
+        self.assertAlmostEqual(list(self.session.bm.verts)[0].co.length, 1.0, delta=0.02)

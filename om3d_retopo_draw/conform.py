@@ -84,9 +84,9 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     """Snap the given BMVerts of obj (in Edit Mode) onto the reference. Returns the count moved."""
     s = s or _settings(context)
     ref = reference_of(obj, s) if s is not None else None
-    if ref is None:
+    sf = surface.get(context, ref) if ref is not None else None
+    if sf is None:
         return 0
-    sf = surface.get(context, ref)
     axis = _axis(s)
     mw = obj.matrix_world.copy()
     inv = mw.inverted_safe()
@@ -119,6 +119,8 @@ def _make_baseline(context, obj, s):
     except Exception:
         return
     sf = surface.get(context, reference_of(obj, s))
+    if sf is None:
+        return
     mw = obj.matrix_world.copy()
     base = set()
     for v in bm.verts:
@@ -130,9 +132,11 @@ def _make_baseline(context, obj, s):
 
 # ---------------------------------------------------------------- Blender snapping while dragging
 def _snap_wanted(context):
+    """Only while the reference is in view: Blender doesn't snap to what it doesn't show, so
+    the verts would go to whatever else is there."""
     s = _settings(context)
     obj = context.edit_object
-    return bool(s is not None and s.live_conform and is_retopo(obj, s))
+    return bool(s is not None and s.live_conform and is_retopo(obj, s) and reference_of(obj, s).visible_get())
 
 
 def _stored_snapping(scene):
@@ -241,11 +245,13 @@ def on_depsgraph(scene, depsgraph):
         s = _settings(context)
         obj = context.edit_object
         name = obj.name if obj is not None else None
-        # entering Edit Mode on a mesh: note which verts already sit off the surface
+        # entering Edit Mode on a mesh: note which verts already sit off the surface. With the
+        # reference switched off that has to wait until it is back
         if name != _state["edit_obj"]:
             _state["edit_obj"] = name
-            if obj is not None and s is not None and s.live_conform and is_retopo(obj, s):
-                _make_baseline(context, obj, s)
+            _state["baseline"].pop(name, None)
+        if name not in _state["baseline"] and s is not None and s.live_conform and is_retopo(obj, s):
+            _make_baseline(context, obj, s)
         _apply_snapping(context, _snap_wanted(context) and not _topo_running(context))
         if obj is None or s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s):
             return
@@ -308,7 +314,11 @@ class OM3D_OT_conform_selected(bpy.types.Operator):
     def execute(self, context):
         s = _settings(context)
         obj = context.edit_object
-        tag(obj, reference_of(obj, s))
+        ref = reference_of(obj, s)
+        if surface.get(context, ref) is None:
+            self.report({"WARNING"}, surface.problem(context, ref))
+            return {"CANCELLED"}
+        tag(obj, ref)
         bm = bmesh.from_edit_mesh(obj.data)
         verts = [v for v in bm.verts if v.select]
         if not verts:
@@ -342,7 +352,11 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
     def execute(self, context):
         s = _settings(context)
         obj = context.edit_object
-        tag(obj, reference_of(obj, s))
+        ref = reference_of(obj, s)
+        if surface.get(context, ref) is None:
+            self.report({"WARNING"}, surface.problem(context, ref))
+            return {"CANCELLED"}
+        tag(obj, ref)
         bm = bmesh.from_edit_mesh(obj.data)
         before = {_key(v.co) for v in bm.verts}  # element refs don't survive the bridge op
         _state["busy"] = True

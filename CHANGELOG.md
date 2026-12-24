@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Starting Retopo Draw with a reference that's switched off in the Outliner (its monitor icon, or its collection) now tells you so. Before, it stopped with a Python error and left an empty retopo mesh and Edit Mode behind. Conform Selected and Bridge Selected tell you too, and Live Conform waits until the reference is back on.
+- Live Conform only turns on face snapping while the reference is visible. With the reference hidden, a vert you dragged could snap to whatever else was in view.
 - Clearing Reference with Mirror on no longer makes the Retopo Overlay disappear from every retopo mesh. The mirrored half and the offset of the tint now come from each mesh's own Mirror and Surface Offset, so they're right with several retopo meshes in a scene.
 - Retopo Draw no longer draws into whatever mesh happens to be selected. If the active mesh has faces and you haven't drawn on it before, it makes a new retopo mesh and leaves the other one alone. To carry on with a retopo you started somewhere else, go into Edit Mode on it before you click Retopo Draw the first time.
 - Moving the mouse over a dense retopo mesh is a lot cheaper. On a sphere with 9,800 faces every mouse move took about 67 ms, and more than 170 ms with Shift or Ctrl held. It's about 20 ms now, whichever key you hold.

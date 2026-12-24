@@ -118,8 +118,12 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if ref is None or ref.type != "MESH":
             self.report({"WARNING"}, "Pick a reference mesh in the OM3D sidebar tab first")
             return {"CANCELLED"}
-        if ref.name not in context.view_layer.objects:
-            self.report({"WARNING"}, f"The reference '{ref.name}' isn't in this scene any more. Pick it again")
+        if context.active_object == ref and ref.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")  # so the tree has its latest edits
+        # always a new tree at the start of a session; Live Conform then shares it
+        self.surface = surface.get(context, ref, fresh=True)
+        if self.surface is None or ref.name not in context.view_layer.objects:
+            self.report({"WARNING"}, surface.problem(context, ref))
             return {"CANCELLED"}
 
         self.area = context.area
@@ -131,9 +135,6 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if active != ref and _is_prop(active):
             self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
-
-        # always a new tree at the start of a session; Live Conform then shares it
-        self.surface = surface.get(context, ref, fresh=True)
         conform.tag(self.obj, ref)
         mods.sync_ref_lock(context.scene)
         try:
