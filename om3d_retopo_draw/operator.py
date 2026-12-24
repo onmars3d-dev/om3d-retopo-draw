@@ -169,6 +169,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self._surface_guard_init()
         self._mirror_init()
         self.snap_hits, self.snap_own = {}, {}
+        self.start_cos, self.start_new = {}, []  # what this drag moved (vert -> its place before) and made
         self.snap_pts = []
         self.snap_segs = []
         self.snap_verts = {}
@@ -480,6 +481,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         v = self.bm.verts.new(self._to_local(hit))
         self._mirror_fix(v, near=True)
         self._commit()
+        self.start_new = [v]
         self._start_vert_drag(v, new=True)
         return True
 
@@ -495,6 +497,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.drag_offset = (co - self.mouse) if co is not None else Vector((0.0, 0.0))
         self.press_mouse = self.mouse.copy()
         self.dragged = False
+        self.start_cos = {v: v.co.copy()}
         # a fresh dot can go anywhere (it snaps onto the center line when near it);
         # an existing vert that sits on the center line slides along it
         self.drag_mirror = (False, 0.0) if new else self._mirror_state([v]).get(v, (False, 0.0))
@@ -593,6 +596,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             "screen": [self._screen(self._to_world(v)) for v in verts],
         }
         self.press_mouse = self.mouse.copy()
+        self.start_new = new
         st = self._mirror_state(verts)
         self.ext["mirror"] = [st.get(v, (False, 0.0)) for v in verts]
         self._snap_begin(set(verts) | set(new))
@@ -678,11 +682,32 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         inv = mw.inverted_safe()
         st = self._mirror_state(new.keys())
         for v, co in new.items():
+            self.start_cos.setdefault(v, v.co.copy())
             v.co = inv @ self._snap(mw @ co)
             locked, side = st.get(v, (False, 0.0))
             self._mirror_fix(v, locked=locked, side=side, near=False)
         self._commit(topology=False)
         self.relax_moved = True
+
+    # ------------------------------------------------------------ cancel
+    def _cancel_drag(self):
+        """Esc or a right click with the button still down: as if the drag never started. Only what a
+        delete stroke has deleted by then stays deleted, as one undo step."""
+        if self.state == "DEL_DRAG":
+            self._quad_release()
+            return
+        for v, co in self.start_cos.items():
+            if v.is_valid:
+                v.co = co
+        for v in self.start_new:
+            if v.is_valid:
+                self.bm.verts.remove(v)
+        self.snap_hits = {}
+        self._snap_reset_marks()
+        self.drag_vert = self.drag_multi = self.multi_button = None
+        self.ext = self.ext_button = self.stroke = self.press_hole = None
+        self.state = "IDLE"
+        self._commit()
 
     # ------------------------------------------------------------ modal
     def _in_viewport(self, event):
@@ -734,6 +759,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             self.mouse = self._event_mouse(event)
             self._refresh(event)
             return {"RUNNING_MODAL"}
+        if self.state == "IDLE" and event.value == "PRESS" and event.type in {"LEFTMOUSE", "MIDDLEMOUSE"}:
+            self.start_cos, self.start_new = {}, []
         if event.type == "MIDDLEMOUSE":
             # Ctrl+Shift+MMB drag on an edge moves its edge loop (Maya)
             if (event.value == "PRESS" and self.state == "IDLE" and event.ctrl and event.shift
@@ -890,8 +917,11 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 self._refresh(event)
             return {"RUNNING_MODAL"}
 
-        if not idle:
-            return {"RUNNING_MODAL"}  # swallow keys mid-drag
+        if not idle:  # no other keys during a drag
+            if event.value == "PRESS" and event.type in {"ESC", "RIGHTMOUSE"}:
+                self._cancel_drag()
+                self._refresh(event)
+            return {"RUNNING_MODAL"}
 
         if event.type == "RIGHTMOUSE" and event.value == "PRESS" and event.ctrl and event.shift:
             try:

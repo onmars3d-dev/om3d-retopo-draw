@@ -56,6 +56,7 @@ The extend key is Alt by default and can be switched to Tab in the panel. It's w
 | F | Grid fill the hole under the cursor |
 | B, then B | Bridge the facing parts of two borders (Ctrl+Wheel for rows, Enter to apply) |
 | Ctrl+Shift+RMB | Options popup |
+| Esc or RMB during a drag | Cancel the drag |
 | Ctrl+Z | Undo |
 
 ## Working in plain Edit Mode

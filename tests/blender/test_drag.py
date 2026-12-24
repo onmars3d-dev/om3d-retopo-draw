@@ -14,7 +14,10 @@ class Session(scenes.Session):
         self.undo_steps.append(what)
 
 
-class DragTest(unittest.TestCase):
+CANCEL = ("ESC", "RIGHTMOUSE")
+
+
+class DragCase(unittest.TestCase):
     def setUp(self):
         s = scenes.reset()
         s.reference = scenes.sphere("High")
@@ -35,6 +38,8 @@ class DragTest(unittest.TestCase):
     def places(self):
         return [v.co.copy() for v in self.session.bm.verts]
 
+
+class DragTest(DragCase):
     def test_a_click_that_wobbles_leaves_everything_in_place(self):
         for what, xy in (("vert", (60, 60)), ("edge", (60, 0)), ("face", (0, 0))):
             with self.subTest(what):
@@ -89,3 +94,87 @@ class DragTest(unittest.TestCase):
                 self.session.send("LEFTMOUSE", "RELEASE", (xy[0] + 24, xy[1]))
                 self.assertTrue(b.is_valid and near.is_valid)
                 self.assertEqual(b.co, own)
+
+
+class CancelTest(DragCase):
+    """Esc or a right click with the button still down: the drag never happened, and the mode goes on."""
+
+    def interrupted(self, key, start, *path, button="LEFTMOUSE", **keys):
+        """Press, move along the path, cancel, and only then let the button go."""
+        s = self.session
+        s.undo_steps.clear()
+        s.move(start, **keys)
+        s.send(button, "PRESS", start, **keys)
+        for xy in path:
+            s.move(xy, **keys)
+        self.assertNotEqual(s.state, "IDLE")
+        moved = self.places()
+        self.assertEqual(s.send(key, "PRESS", path[-1], **keys), {"RUNNING_MODAL"})
+        s.send(key, "RELEASE", path[-1], **keys)
+        self.assertEqual(s.state, "IDLE")
+        s.move((path[-1][0] + 5, path[-1][1]))
+        s.send(button, "RELEASE", path[-1])
+        return moved
+
+    def test_moving_a_vert_an_edge_or_a_face(self):
+        for key in CANCEL:
+            for start in ((60, 60), (60, 0), (0, 0)):
+                moved = self.interrupted(key, start, (start[0] + 10, start[1]), (start[0] + 20, start[1] + 9))
+                self.assertNotEqual(moved, self.before)
+                self.assertEqual(self.places(), self.before)
+                self.assertEqual(self.session.undo_steps, [])
+
+    def test_an_edge_loop(self):
+        for key in CANCEL:
+            self.interrupted(key, (60, 0), (80, 0), button="MIDDLEMOUSE", ctrl=True, shift=True)
+            self.assertEqual(self.places(), self.before)
+            self.session.move((60, 0), ctrl=True, shift=True)
+            self.session.send("MIDDLEMOUSE", "PRESS", (60, 0), ctrl=True, shift=True)     # and the next drag works
+            self.session.move((80, 0), ctrl=True, shift=True)
+            self.session.send("MIDDLEMOUSE", "RELEASE", (80, 0), ctrl=True, shift=True)
+            self.assertNotEqual(self.places(), self.before)
+            self.assertEqual(self.session.undo_steps, ["Move edge loop"])
+            for v, co in zip(self.session.bm.verts, self.before):
+                v.co = co
+            self.session._commit()
+
+    def test_a_new_dot_is_gone_again(self):
+        for key in CANCEL:
+            self.assertEqual(len(self.interrupted(key, (120, 120), (140, 110))), 5)
+            self.assertEqual(self.places(), self.before)
+            self.assertEqual(self.session.undo_steps, [])
+
+    def test_extending_a_border(self):
+        for key in CANCEL:
+            for button, keys in (("LEFTMOUSE", {}), ("MIDDLEMOUSE", {}), ("LEFTMOUSE", {"ctrl": True})):
+                moved = self.interrupted(key, (60, 0), (90, 0), (110, 0), button=button, alt=True, **keys)
+                self.assertGreater(len(moved), 4)
+                self.assertEqual((self.places(), len(self.session.bm.faces)), (self.before, 1))
+                self.assertEqual(self.session.undo_steps, [])
+
+    def test_a_relax_stroke(self):
+        self.session.settings.relax_border = True
+        self.session.click((60, 20), ctrl=True)          # an edge loop across, not in the middle
+        self.assertEqual(len(self.session.bm.verts), 6)
+        self.before = self.places()
+        for key in CANCEL:
+            moved = self.interrupted(key, (20, 0), (30, 10), (40, 0), (30, 10), shift=True)
+            self.assertNotEqual(moved, self.before)
+            self.assertEqual(self.places(), self.before)
+            self.assertEqual(self.session.undo_steps, [])
+
+    def test_a_strip_a_pen_stroke_and_a_click_on_a_loop(self):
+        for key in CANCEL:
+            self.interrupted(key, (150, -120), (150, 0), (150, 120), alt=True)
+            self.assertEqual(self.places(), self.before)
+            self.session.send("D", "PRESS", (150, -120))
+            self.interrupted(key, (150, -120), (150, 0), (150, 120))
+            self.session.send("D", "RELEASE", (150, -120))
+            self.assertEqual((self.places(), self.session.preview_lines), (self.before, None))
+            self.interrupted(key, (60, 0), (61, 0), ctrl=True, shift=True)
+            self.assertEqual((self.places(), len(self.session.bm.faces)), (self.before, 1))
+            self.assertEqual(self.session.undo_steps, [])
+
+    def test_a_delete_stroke_stops_and_is_one_undo_step(self):
+        self.interrupted("ESC", (0, 0), (10, 0), ctrl=True, shift=True)
+        self.assertEqual((len(self.session.bm.faces), self.session.undo_steps), (0, ["Delete"]))

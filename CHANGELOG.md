@@ -10,6 +10,7 @@
 - Switching to another scene while Live Conform is on no longer changes the snapping settings of that scene. Turning the add-on off gives every scene its own settings back.
 - Clear Dots is greyed out unless the active mesh is one you drew with Retopo Draw. It used to delete the loose verts of any mesh, a point cloud or a guide for example.
 - In Object Mode the add-on no longer looks through every object in the scene four times a second.
+- Esc or a right-click in the middle of a drag cancels it: verts go back, a new dot or a half extended border is gone, and a strip or pen stroke isn't built. They did nothing before, so you had to finish the drag and undo it. A delete stroke stops there, and one Ctrl+Z brings its faces back.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
 - Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.

@@ -72,6 +72,7 @@ class TopoEditMixin:
         self.drag_screen = [self._screen(self._to_world(v)) for v in self.drag_multi]
         self.press_mouse = self.mouse.copy()
         self.dragged = False
+        self.start_cos = {v: v.co.copy() for v in self.drag_multi}
         self.multi_mirror = self._mirror_state(self.drag_multi)
         if kind == "edge":
             self._snap_begin(self.drag_multi)  # an edge's ends snap like single verts

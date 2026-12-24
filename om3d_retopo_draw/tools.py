@@ -128,7 +128,7 @@ class TopoToolsMixin:
 
         if et == "D" and event.value == "RELEASE":
             self.d_held = False
-        if event.value == "PRESS" and st != "PEN_STROKE":
+        if event.value == "PRESS" and (st != "PEN_STROKE" or et in {"ESC", "RIGHTMOUSE"}):
             if et in {"RET", "NUMPAD_ENTER", "SPACE"}:
                 self._tool_commit()
             elif et in {"ESC", "RIGHTMOUSE"}:
