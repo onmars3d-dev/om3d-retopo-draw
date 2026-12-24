@@ -102,6 +102,22 @@ def perspective_view(eye, target=(0, 0, 0)):
                                  view_rotation=turn, lock_rotation=False)
 
 
+def camera_view(clip_start=0.1, view_distance=10.0):
+    """The same as front_view, seen through an orthographic camera (Numpad 0). Blender doesn't touch the
+    view distance then, so that still is the one of the last view without the camera."""
+    data = bpy.data.cameras.new("Camera")
+    data.type, data.ortho_scale, data.clip_start = "ORTHO", W / PX, clip_start
+    camera = bpy.data.objects.new("Camera", data)
+    bpy.context.scene.collection.objects.link(camera)
+    camera.location.y, camera.rotation_euler.x = -5.0, math.pi / 2
+    bpy.context.view_layer.update()
+    view = camera.matrix_world.inverted()
+    window = camera.calc_matrix_camera(bpy.context.evaluated_depsgraph_get(), x=W, y=H)
+    return types.SimpleNamespace(is_perspective=False, view_perspective="CAMERA", view_matrix=view,
+                                 perspective_matrix=window @ view, view_distance=view_distance,
+                                 view_rotation=camera.matrix_world.to_quaternion(), lock_rotation=False)
+
+
 class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
     """A running Retopo Draw session. send() plays one event, the way Blender does."""
 
@@ -121,7 +137,7 @@ class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
         return self.invoke(self.ctx, self.event("MOUSEMOVE", "NOTHING", (0, 0)))
 
     def look(self, view):
-        """Look at the scene another way, see front_view and perspective_view."""
+        """Look at the scene another way, see front_view, perspective_view and camera_view."""
         self.region.data = self.rv3d = view
 
     @staticmethod

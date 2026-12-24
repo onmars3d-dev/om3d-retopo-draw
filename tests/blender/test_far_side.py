@@ -141,6 +141,29 @@ class FarSideTest(unittest.TestCase):
             self.assertAlmostEqual(have, want, 0)
 
 
+class CameraViewTest(FarSideTest):
+    """The same through an orthographic camera."""
+
+    def setUp(self):
+        super().setUp()
+        self.session.look(scenes.camera_view(view_distance=1000.0))
+
+    def test_you_draw_on_what_you_see_through_the_camera(self):
+        """With a Clip Start of 5 m you look into the sphere, at the inside of its back."""
+        corners = [(-60, -40), (60, -40), (60, 40), (-60, 40)]
+        for clip_start, side in ((0.1, -1), (5.0, 1)):
+            self.session.look(scenes.camera_view(clip_start))
+            self.session.bm.clear()
+            self.session._commit()
+            for xy in corners:
+                self.session.click(xy)
+            self.session.click((0, 0), shift=True)
+            dots = self.session.bm.verts
+            self.assertEqual([tuple(round(c) for c in self.on_screen(v.co)) for v in dots], corners)
+            self.assertTrue(all(self.depth(v.co) * side > 0.9 for v in dots), clip_start)
+            self.assertEqual(len(self.session.bm.faces), 1)
+
+
 class ThinPartTest(unittest.TestCase):
     """On a thin part the back is nearer than a flat face may dip under a curved surface."""
 

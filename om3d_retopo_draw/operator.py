@@ -330,6 +330,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _view_ray(self, co2d):
         origin = view3d_utils.region_2d_to_origin_3d(self.region, self.rv3d, co2d)
         direction = view3d_utils.region_2d_to_vector_3d(self.region, self.rv3d, co2d)
+        if self.rv3d.view_perspective == "CAMERA" and not self.rv3d.is_perspective:
+            # Blender gives a point halfway the camera's clip range, so behind the model: go to its start
+            origin -= self.rv3d.perspective_matrix.inverted_safe().col[2].xyz
         return origin, direction
 
     def _ray_ref(self, co2d):
@@ -349,7 +352,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _visible(self, world, co2d, slack=None, corners=()):
         origin, _ = self._view_ray(co2d)
         if slack is None and not self.rv3d.is_perspective:
-            slack = 0.005 * self.rv3d.view_distance  # the origin is out at the clip end, so go by the zoom
+            # the origin is out at the clip end, so go by the zoom: 0.35% of the width of the view
+            slack = 0.007 / self.rv3d.perspective_matrix.row[0].xyz.length
         return self.surface.visible(world, origin, slack, corners)
 
     def _project_all(self):
