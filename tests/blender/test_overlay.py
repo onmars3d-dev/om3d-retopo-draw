@@ -24,6 +24,7 @@ class OverlayCase(unittest.TestCase):
         self.s = scenes.reset()
         overlay.reset_state()
         self.view = scenes.front_view()
+        self.show_overlays = True
         self.ref = scenes.mesh("High", [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(0, 1, 2, 3)])
         self.ref.location = (0.5, 0, 0)
         self.ref.rotation_euler = (1.5707963267948966, 0, 0.4)
@@ -45,7 +46,8 @@ class OverlayCase(unittest.TestCase):
         def into(points):
             return lambda pts, *_look: (drawn.kinds.add(type(pts)), keep and points.extend(pts))
         region = types.SimpleNamespace(as_pointer=lambda: 1, width=scenes.W, height=scenes.H)
-        space = types.SimpleNamespace(overlay=types.SimpleNamespace(retopology_offset=0.0, show_overlays=True))
+        space = types.SimpleNamespace(overlay=types.SimpleNamespace(
+            retopology_offset=0.0, show_overlays=self.show_overlays))
         ctx = scenes.Context(region_data=self.view, region=region, space_data=space)
         here = types.SimpleNamespace(context=ctx, types=bpy.types, data=bpy.data)
         with mock.patch.multiple(overlay, bpy=here, gpu=mock.MagicMock()), mock.patch.multiple(
@@ -72,6 +74,14 @@ class OverlayCase(unittest.TestCase):
         drawn = self.draw()
         self.assertEqual(self.on_screen(drawn.tris), shown)
         self.assertEqual(self.on_screen(drawn.lines), shown)
+
+
+class ShowOverlaysTest(OverlayCase):
+    def test_the_tint_hides_with_the_other_overlays_of_the_viewport(self):
+        self.assert_tint_covers_the_mesh()
+        self.show_overlays = False
+        drawn = self.draw()
+        self.assertEqual((drawn.tris, drawn.lines, drawn.points), ([], [], []))
 
 
 class MirroredHalfTest(OverlayCase):

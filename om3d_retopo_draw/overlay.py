@@ -154,6 +154,8 @@ def _view(g, rv3d, off, cull):
 def _draw():
     context = bpy.context
     try:
+        if not context.space_data.overlay.show_overlays:
+            return  # off for a clean look or a screenshot
         s, objs = _targets(context)
         if not objs:
             return
