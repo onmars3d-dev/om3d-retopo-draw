@@ -88,6 +88,7 @@ After a crash, open the copy from the temp folder and use Save As to put it back
 
 ## Known limitations
 
+- If the reference is scaled differently on X, Y and Z, apply its scale first (Ctrl+A > Scale). Verts still land on the surface without that, but they can slide further than they should.
 - Very large jumps off the surface conform to the nearest point, which can fold geometry onto ridges. Work in small moves.
 - Shift fill picks the best quad around the cursor from nearby open verts. If it picks the wrong one, drop a dot where you want the corner, since quads that use your dots win.
 
