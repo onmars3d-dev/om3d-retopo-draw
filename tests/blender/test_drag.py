@@ -100,6 +100,43 @@ class DragTest(DragCase):
                 self.assertEqual(b.co, own)
 
 
+class ExtendTest(DragCase):
+    """Alt+drag on a border edge, past the outline of the reference (a circle of 200 px)."""
+
+    def quad(self, *corners):
+        """Four dots and a fill. Returns the count of verts and faces."""
+        for xy in corners:
+            self.session.click(xy)
+        self.session.click([sum(c) / 4 for c in zip(*corners)], shift=True)
+        self.assertEqual([len(f.verts) for f in self.session.bm.faces], [4, 4])
+        self.session.undo_steps.clear()
+
+    def test_an_edge_that_finds_no_surface_adds_nothing(self):
+        self.quad((150, -20), (196, -20), (196, 20), (150, 20))
+        before = self.places()
+        for button, keys in (("LEFTMOUSE", {}), ("MIDDLEMOUSE", {})):
+            self.session.move((196, 0), alt=True)
+            self.session.send(button, "PRESS", (196, 0), alt=True)
+            for x in (205, 220, 240):
+                self.session.move((x, 0), alt=True)
+            self.assertEqual(self.session.state, "EXTEND")
+            self.session.send(button, "RELEASE", (240, 0), alt=True)
+            self.assertEqual((self.places(), len(self.session.bm.faces)), (before, 2))
+            self.assertEqual(self.session.undo_steps, [])
+
+    def test_when_one_end_finds_no_surface_you_get_a_triangle(self):
+        self.quad((120, -100), (150, -100), (196, 20), (150, 20))
+        before = self.places()
+        self.session.drag((173, -40), (188, -40), alt=True)
+        self.assertEqual([len(f.verts) for f in self.session.bm.faces], [4, 4, 3])
+        self.assertEqual(self.places()[:8], before)
+        self.assertEqual(len(self.places()), 9)
+        for f in self.session.bm.faces:
+            self.assertGreater(f.normal.dot(f.calc_center_median()), 0.0)
+            self.assertGreater(f.calc_area(), 0.001)
+        self.assertEqual(self.session.undo_steps, ["Extend"])
+
+
 class CancelTest(DragCase):
     """Esc or a right click with the button still down: the drag never happened, and the mode goes on."""
 

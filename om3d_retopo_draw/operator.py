@@ -666,7 +666,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         ext, self.ext = self.ext, None
         bm = self.bm
         self.state = "IDLE"
-        if (self.mouse - self.press_mouse).length <= DRAG_THRESHOLD:
+        # new verts that found no surface, past the outline of the model for example, are still on the old ones
+        still = {n: v for n, v in zip(ext["new"], ext["base"]) if n.is_valid and v.is_valid and n not in self.snap_hits
+                 and self.surface.local_distance(self._to_world(n), self._to_world(v)) <= self.surface.seam_eps}
+        if (self.mouse - self.press_mouse).length <= DRAG_THRESHOLD or len(still) == len(ext["new"]):
             self.snap_hits = {}
             self._snap_reset_marks()
             for n in ext["new"]:
@@ -680,6 +683,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 core.orient_face(f, mw, self._surface_normal(mw @ f.calc_center_median()))
         # new verts that snapped onto existing verts or edges while dragging merge into them
         self._snap_commit()
+        bmesh.ops.weld_verts(bm, targetmap=still)
         self._commit()
         self._undo_push("Extend loop" if len(ext["base"]) > 2 else "Extend")
 
