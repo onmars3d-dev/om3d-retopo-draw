@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Retopo Draw overlay outside Retopo Draw: tinted faces (and edges in Object Mode) on
 retopo meshes while you work with Blender's own tools (G, R, S, inset...). In Edit Mode
-Blender's own verts, edges and selection are left alone."""
+Blender's own verts, edges and selection are left alone. Retopo Draw draws its mesh with the
+same functions (see draw_tint in operator.py)."""
 import types
 
 import bmesh
@@ -38,15 +39,16 @@ def _targets(context):
     return s, out
 
 
-def _build(obj, s):
+def _build(obj, s, bm=None):
     """Go through the mesh once and note what to draw of it, as arrays: its verts in its own
-    space, and the vert numbers of the triangles, edges, dots and verts. Same look as Retopo Draw
-    (full tint, black edges). In Edit Mode, selected parts are left out so Blender's own selection
-    colors show through."""
-    edit = obj.mode == "EDIT"
+    space, and the vert numbers of the triangles, edges, dots and verts. In plain Edit Mode,
+    selected parts are left out so Blender's own selection colors show through. Retopo Draw passes
+    its own BMesh, because getting a second one invalidates the verts it works with (Blender 5.2)."""
+    session = bm is not None
+    edit = obj.mode == "EDIT" and not session
     if edit:
         bm = bmesh.from_edit_mesh(obj.data)
-    else:
+    elif not session:
         bm = bmesh.new()
         bm.from_mesh(obj.data)
     try:
@@ -86,7 +88,7 @@ def _build(obj, s):
             tri_face=ints(tri_face), faces=len(bm.faces), wire=np.array(wire, dtype=bool),
             link_edge=ints(link_edge), link_face=ints(link_face))
     finally:
-        if not edit:
+        if not (edit or session):
             bm.free()
 
 
@@ -179,6 +181,12 @@ def _draw_obj(context, rv3d, s, obj):
     cull = s.cull_backfaces
     if g is None or (g.mode, g.mesh) != (obj.mode, obj.data.name_full) or (cull and not g.cull):
         g = _state["geo"][obj.name_full] = _build(obj, s)
+    draw_mesh(context, rv3d, s, obj, g)
+
+
+def draw_mesh(context, rv3d, s, obj, g):
+    """Draw what _build noted. Returns how far it is lifted towards the viewer."""
+    cull = s.cull_backfaces
     _place(obj, g)
     try:
         user_off = context.space_data.overlay.retopology_offset
@@ -204,7 +212,7 @@ def _draw_obj(context, rv3d, s, obj):
         draw._lines(vc["edges"], 2.0, (*s.edge_color, s.edge_opacity))
         draw._lines(vc["gedges"], 1.0, (*s.edge_color, s.edge_opacity * 0.35))
     # vertex select mode: unselected verts on top of the tint, in Blender's vertex color
-    if obj.mode == "EDIT" and context.tool_settings.mesh_select_mode[0]:
+    if len(vc["verts"]) and context.tool_settings.mesh_select_mode[0]:
         th = context.preferences.themes[0].view_3d
         size = th.vertex_size * 2.0 * context.preferences.system.ui_scale
         draw._points(vc["verts"], max(size, 4.0), (*th.vertex, 1.0))
@@ -213,6 +221,7 @@ def _draw_obj(context, rv3d, s, obj):
     gpu.state.depth_mask_set(True)
     gpu.state.depth_test_set("NONE")
     gpu.state.blend_set("NONE")
+    return off
 
 
 def header_button(self, context):

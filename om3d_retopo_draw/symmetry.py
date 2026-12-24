@@ -15,8 +15,6 @@ class TopoSymmetryMixin:
     # the Mirror modifier uses (its mirror object is the reference).
     def _mirror_init(self):
         self._plane_eps = self.surface.seam_eps
-        self.mirror_ghost_tris = []
-        self.mirror_ghost_edges = []
 
     def _mirror_on(self):
         return self.settings.mirror
@@ -29,9 +27,6 @@ class TopoSymmetryMixin:
 
     def _to_plane(self, world):
         return self.surface.to_plane(world, self._axis())
-
-    def _reflect(self, world):
-        return self.surface.reflect(world, self._axis())
 
     def _on_plane(self, v):
         return abs(self._plane_coord(self._to_world(v))) <= self._plane_eps
@@ -89,15 +84,6 @@ class TopoSymmetryMixin:
         for v in verts:
             if v.is_valid:
                 self._mirror_fix(v, near=True)
-
-    def _mirror_ghost(self):
-        """Reflected copy of the overlay, drawn faintly on the other side."""
-        if not self._mirror_on():
-            self.mirror_ghost_tris = []
-            self.mirror_ghost_edges = []
-            return
-        self.mirror_ghost_tris = [self._reflect(p) for p in self.ov_tris]
-        self.mirror_ghost_edges = [self._reflect(p) for p in self.ov_edges]
 
     # ------------------------------------------------------------ live snapping
     def _snap_begin(self, moving):

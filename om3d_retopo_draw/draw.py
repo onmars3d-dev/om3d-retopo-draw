@@ -27,7 +27,6 @@ EXTERNAL = [False]  # set on any depsgraph update; Retopo Draw then checks for o
 LAST_ERROR = [None]  # last draw exception, printed once instead of every frame
 
 _cache = {}
-_view_cache = {}
 
 
 def _shader(name, fallback="UNIFORM_COLOR"):
@@ -85,28 +84,6 @@ def _loop_lines(pts):
 
 
 # ---------------------------------------------------------------- 3D overlay
-def _front_tris(op, persp, eye, toward):
-    """Triangles whose face points toward the viewer."""
-    out = []
-    pts = op.ov_tris
-    for i, (c, n) in enumerate(op.ov_tri_faces):
-        if n.dot((eye - c) if persp else toward) > 0.0:
-            out += pts[3 * i:3 * i + 3]
-    return out
-
-
-def _front_edges(op, persp, eye, toward):
-    """Edges with at least one face turned toward the viewer (wire edges always)."""
-    out = []
-    pts = op.ov_edges
-    for i, faces in enumerate(op.ov_edge_faces):
-        if faces:
-            if not any(n.dot((eye - c) if persp else toward) > 0.0 for c, n in faces):
-                continue
-        out += [pts[2 * i], pts[2 * i + 1]]
-    return out
-
-
 def _report(exc):
     import traceback
     msg = traceback.format_exc()
@@ -130,56 +107,21 @@ def _draw_view(op):
         return
     if op.obj.mode != "EDIT":
         return  # left Edit Mode; the modal finishes on its next event
-    if DIRTY[0]:
-        op.rebuild_overlay()
-        DIRTY[0] = False
-        _view_cache.clear()
+    off = op.draw_tint(ctx)
 
-    # Flat retopo quads dip under a curved high poly, so pull everything toward
-    # the eye (along each point's view ray, so nothing slides on screen).
+    # the previews are lifted as far as the mesh, along each point's view ray
     rv3d = ctx.region_data
     persp = rv3d.is_perspective
     eye = rv3d.view_matrix.inverted().translation
     toward = rv3d.view_rotation @ Vector((0.0, 0.0, 1.0))
-    try:
-        user_off = op.area.spaces.active.overlay.retopology_offset
-    except Exception:
-        user_off = 0.0
-    # big flat quads sag further under the surface, so scale with edge length
-    off = max(user_off, rv3d.view_distance * 0.006, op.ov_edge_len * 0.2)
 
     def lifted(pts):
         if persp:
             return [p + (eye - p).normalized() * off for p in pts]
         return [p + toward * off for p in pts]
 
-    cull = op.settings.cull_backfaces
-    key = (tuple(tuple(r) for r in rv3d.view_matrix), round(off, 7), cull)
-    if _view_cache.get("key") != key:
-        _view_cache["key"] = key
-        tris = _front_tris(op, persp, eye, toward) if cull else op.ov_tris
-        _view_cache["tris"] = lifted(tris)
-        edges = _front_edges(op, persp, eye, toward) if cull else op.ov_edges
-        _view_cache["edges"] = lifted(edges)
-        _view_cache["gtris"] = lifted(getattr(op, "mirror_ghost_tris", []))
-        _view_cache["gedges"] = lifted(getattr(op, "mirror_ghost_edges", []))
-        _view_cache["dots"] = lifted(op.ov_dots)
-    opacity = op.settings.face_opacity
-
     gpu.state.blend_set("ALPHA")
-    gpu.state.depth_test_set("LESS_EQUAL")
     gpu.state.depth_mask_set(False)
-    if opacity > 0.0:
-        _tris(_view_cache["tris"], (*op.settings.face_color, opacity))
-    if op.settings.edge_opacity > 0.0:
-        _lines(_view_cache["edges"], 2.0, (*op.settings.edge_color, op.settings.edge_opacity))
-    _points(_view_cache["dots"], 9.0, COL_DOT)
-    # the mirrored half, faint, so the whole shape reads while you work on one side
-    if _view_cache.get("gtris"):
-        _tris(_view_cache["gtris"], (*op.settings.face_color, opacity * 0.35))
-    if _view_cache.get("gedges") and op.settings.edge_opacity > 0.0:
-        _lines(_view_cache["gedges"], 1.0, (*op.settings.edge_color, op.settings.edge_opacity * 0.35))
-
     gpu.state.depth_test_set("NONE")
     hover_col = COL_DELETE if op.delete_mode else COL_HOVER
 

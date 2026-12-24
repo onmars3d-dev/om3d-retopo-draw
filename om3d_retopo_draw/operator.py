@@ -176,13 +176,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.ext_button = None
         self.autosaved_at = time.monotonic()
 
-        # cached overlay geometry, rebuilt by the draw callback when dirty
-        self.ov_tris = []
-        self.ov_edges = []
-        self.ov_dots = []
-        self.ov_edge_len = 0.0
-        self.ov_edge_faces = []
-        self.ov_tri_faces = []
+        self.tint = None  # what to draw of the mesh, worked out again when it changed
         draw.DIRTY[0] = True
 
         # one owner for Blender's Retopology overlay: overlay.py saves the user's value
@@ -346,55 +340,13 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 proj[v] = Vector((x, y))
         self.proj = proj
 
-    def rebuild_overlay(self):
-        """Called from the draw callback when the mesh changed."""
-        bm = self.bm
-        mw = self.obj.matrix_world
-        nmat = mw.to_3x3().inverted_safe().transposed()
-        off = self.settings.surface_offset
-        if off > 0.0:
-            # show the mesh where the Surface Offset modifier puts it
-            bm.normal_update()
-
-            def P(v):
-                return mw @ v.co + (nmat @ v.normal).normalized() * off
-        else:
-            def P(v):
-                return mw @ v.co
-        tris = []
-        tri_faces = []
-        for lt in bm.calc_loop_triangles():
-            if lt[0].face.hide:
-                continue
-            tris.extend(P(l.vert) for l in lt)
-            tri_faces.append(lt[0].face)
-        edges = []
-        edge_faces = []  # per edge: [(centre, normal)] of its faces, for backface culling
-        fdata = {}
-        for e in bm.edges:
-            if e.hide:
-                continue
-            edges.append(P(e.verts[0]))
-            edges.append(P(e.verts[1]))
-            lst = []
-            for f in e.link_faces:
-                d = fdata.get(f)
-                if d is None:
-                    f.normal_update()
-                    d = fdata[f] = (mw @ f.calc_center_median(), (nmat @ f.normal).normalized())
-                lst.append(d)
-            edge_faces.append(lst)
-        self.ov_edge_faces = edge_faces
-        for f in set(tri_faces) - set(fdata):
-            f.normal_update()
-            fdata[f] = (mw @ f.calc_center_median(), (nmat @ f.normal).normalized())
-        self.ov_tri_faces = [fdata[f] for f in tri_faces]
-        self.ov_tris = tris
-        self.ov_edges = edges
-        n = len(edges) // 2
-        self.ov_edge_len = (sum((edges[i * 2] - edges[i * 2 + 1]).length for i in range(n)) / n) if n else 0.0
-        self.ov_dots = [P(v) for v in bm.verts if not v.link_edges and not v.hide]
-        self._mirror_ghost()
+    def draw_tint(self, context):
+        """Draw the mesh the way overlay.py does outside the mode. The draw callback calls this."""
+        s = self.settings
+        if draw.DIRTY[0] or self.tint is None:  # any change in the scene sets DIRTY
+            self.tint = ov_mod._build(self.obj, s, self.bm)
+            draw.DIRTY[0] = False
+        return ov_mod.draw_mesh(context, context.region_data, s, self.obj, self.tint)
 
     # ------------------------------------------------------------ hover
     def _segments(self, verts, closed):

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The tint on retopo meshes outside Retopo Draw.
+"""The tint on retopo meshes, outside Retopo Draw and while it runs.
 
 There is no GPU in background mode, so the draw callback runs in a stand-in viewport (the front
 view from scenes.py) and the tests look at what it would have drawn.
@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 
 import scenes
-from om3d_retopo_draw import conform, overlay
+from om3d_retopo_draw import conform, draw, overlay
 
 
 class OverlayCase(unittest.TestCase):
@@ -45,16 +45,23 @@ class OverlayCase(unittest.TestCase):
 
         def into(points):
             return lambda pts, *_look: (drawn.kinds.add(type(pts)), keep and points.extend(pts))
-        region = types.SimpleNamespace(as_pointer=lambda: 1, width=scenes.W, height=scenes.H)
         space = types.SimpleNamespace(overlay=types.SimpleNamespace(
             retopology_offset=0.0, show_overlays=self.show_overlays))
-        ctx = scenes.Context(region_data=self.view, region=region, space_data=space)
+        ctx = scenes.Context(region_data=self.view, space_data=space, **self.viewport())
         here = types.SimpleNamespace(context=ctx, types=bpy.types, data=bpy.data)
         with mock.patch.multiple(overlay, bpy=here, gpu=mock.MagicMock()), mock.patch.multiple(
-                overlay.draw, _tris=into(drawn.tris), _lines=into(drawn.lines), _points=into(drawn.points)):
-            overlay._draw()
+                draw, bpy=here, gpu=mock.MagicMock(),
+                _tris=into(drawn.tris), _lines=into(drawn.lines), _points=into(drawn.points)):
+            self.redraw()
         self.assertIsNone(overlay._state["err"])
+        self.assertIsNone(draw.LAST_ERROR[0])
         return drawn
+
+    def viewport(self):
+        return {"region": types.SimpleNamespace(as_pointer=lambda: 1, width=scenes.W, height=scenes.H)}
+
+    def redraw(self):
+        overlay._draw()
 
     @staticmethod
     def on_screen(points):
@@ -276,3 +283,120 @@ class DenseMeshTest(OverlayCase):
             self.retopo.data.update()
             bpy.context.view_layer.update()
         self.assertLess(seconds(turn), seconds(edit) / 4)
+
+
+class SessionCase(OverlayCase):
+    """While Retopo Draw runs it draws the tint itself."""
+
+    def start(self):
+        scenes.activate(self.retopo)
+        self.session = scenes.Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.session.region.as_pointer = lambda: 1
+        self.view = self.session.rv3d
+
+    def stop(self):
+        self.session.stop()
+        self.session = None
+        scenes.mode("OBJECT")
+
+    def tearDown(self):
+        if self.session is not None:
+            self.stop()
+
+    def viewport(self):
+        return {"region": self.session.region, "area": self.session.area} if self.session else super().viewport()
+
+    def redraw(self):
+        draw.draw_view(self.session) if self.session else super().redraw()
+
+
+class SessionTest(SessionCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+
+    def assert_same_tint_outside_the_mode(self):
+        inside = self.draw()
+        self.stop()
+        outside = self.draw()
+        self.start()
+        self.assertTrue(outside.tris and outside.lines)
+        for a, b in ((inside.tris, outside.tris), (inside.lines, outside.lines), (inside.points, outside.points)):
+            self.assertEqual(len(a), len(b))
+            self.assertEqual(self.on_screen(a), self.on_screen(b))
+
+    def test_the_whole_mesh_is_tinted(self):
+        self.assert_same_tint_outside_the_mode()
+        bpy.ops.mesh.select_all(action="SELECT")  # Blender's own selection doesn't show here
+        self.assert_same_tint_outside_the_mode()
+
+    def test_with_mirror_and_offset(self):
+        self.s.mirror = True
+        self.assert_same_tint_outside_the_mode()
+        self.s.surface_offset = 0.05
+        self.assert_same_tint_outside_the_mode()
+
+    def test_with_a_dot_and_a_hidden_face(self):
+        self.session.click((-60, 20))
+        self.session.move((-300, -300))  # a vert under the mouse gets a mark too
+        self.assertEqual(len(self.draw().points), 1)
+        self.assert_same_tint_outside_the_mode()
+        for f in self.session.bm.faces:
+            f.hide_set(True)
+        self.session._commit()
+        self.assertEqual(self.draw().tris, [])
+
+    def test_a_dragged_vert_takes_its_faces_along_and_stays_the_same_vert(self):
+        v = min(self.session.bm.verts, key=lambda v: v.co.x)
+        p = self.session._screen(self.session._to_world(v))
+        a = (p.x - scenes.W / 2, p.y - scenes.H / 2)
+        self.session.move(a)
+        self.session.send("LEFTMOUSE", "PRESS", a)
+        for i in range(1, 4):
+            self.session.move((a[0] - 10 * i, a[1]))
+            drawn = self.draw()
+            self.assertTrue(v.is_valid)
+            corners = self.on_screen(self.session._to_world(u) for u in self.session.bm.verts)
+            self.assertEqual(self.on_screen(drawn.tris), corners)
+            self.assertLess(abs((self.session._screen(self.session._to_world(v)).x - scenes.W / 2) - a[0] + 10 * i), 0.1)
+        self.session.send("LEFTMOUSE", "RELEASE", (a[0] - 30, a[1]))
+
+    def test_backface_culling_switched_on_while_it_runs(self):
+        for f in self.session.bm.faces:
+            f.normal_flip()
+        self.session._commit()
+        bpy.context.view_layer.update()
+        self.assertNotEqual(self.draw().tris, [])
+        self.assertFalse(draw.DIRTY[0])
+        self.s.cull_backfaces = True
+        facing = [f for f in self.session.bm.faces
+                  if (self.retopo.matrix_world.to_3x3() @ f.normal).dot(self.view.view_rotation @ scenes.Vector((0, 0, 1))) > 0]
+        self.assertEqual(len(self.draw().tris), 6 * len(facing))
+
+
+class DenseSessionTest(SessionCase):
+    def setUp(self):
+        super().setUp()
+        bpy.data.objects.remove(self.retopo)
+        self.ref = self.s.reference = scenes.sphere("Round", sub=5)
+        self.retopo = scenes.uv_sphere("Retopo", 70)  # 9,800 faces
+        conform.tag(self.retopo, self.ref)
+        self.start()
+
+    def test_a_redraw_during_a_drag_costs_no_more_than_outside_the_mode(self):
+        def seconds(change):
+            best = float("inf")
+            for _ in range(3):
+                change()
+                start = time.perf_counter()
+                self.draw(keep=False)
+                best = min(best, time.perf_counter() - start)
+            return best
+        inside = seconds(lambda: self.session._commit(topology=False))
+        self.stop()
+
+        def edit():
+            self.retopo.data.update()
+            bpy.context.view_layer.update()
+        self.assertLess(inside, seconds(edit) * 2)
