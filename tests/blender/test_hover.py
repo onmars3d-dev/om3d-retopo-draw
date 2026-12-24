@@ -103,6 +103,25 @@ class HoverCostTest(HoverCase):
             self.session.send("LEFTMOUSE", "RELEASE", (xy[0] + 12, xy[1]))
 
 
+    def test_the_in_between_points_of_a_pen_only_count_during_a_drag(self):
+        """A pen sends a lot of them. The newest point comes last, as an ordinary mouse move, and while
+        nothing is dragged only that one is ever shown."""
+        start = (63, 13)
+        self.session.move(start)
+        found = self.session.hover_vert
+        self.assertIsNotNone(found)
+        self.session.rays = 0
+        for xy in SPOTS:
+            self.assertEqual(self.session.send("INBETWEEN_MOUSEMOVE", "NOTHING", xy), {"PASS_THROUGH"})
+        self.assertEqual((self.session.rays, self.session.hover_vert), (0, found))
+        self.session.move(start)
+        self.session.send("LEFTMOUSE", "PRESS", start)
+        before = found.co.copy()
+        self.session.send("INBETWEEN_MOUSEMOVE", "NOTHING", (start[0] + 9, start[1]))
+        self.assertGreater((found.co - before).length, 0.03)
+        self.session.send("LEFTMOUSE", "RELEASE", (start[0] + 9, start[1]))
+
+
 class HoverProjectionTest(HoverCase):
     def test_moving_the_mouse_does_not_project_the_mesh_again(self):
         self.session.move((10, 10))

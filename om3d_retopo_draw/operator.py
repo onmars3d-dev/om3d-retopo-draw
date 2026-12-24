@@ -931,7 +931,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             elif self.state == "RELAX":
                 self._relax_step()
             else:
-                self._refresh(event)
+                if event.type == "MOUSEMOVE":  # the points of a pen in between are never shown
+                    self._refresh(event)
                 return {"PASS_THROUGH"}
             self.area.tag_redraw()
             return {"RUNNING_MODAL"}

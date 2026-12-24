@@ -26,6 +26,7 @@
 - Clicking Retopo Draw while the retopo mesh itself is switched off in the Outliner (its monitor icon) now tells you so. It stopped with a Python error before.
 - A file you save while you draw keeps your own setting of Blender's Retopology overlay. Retopo Draw has that overlay on while it runs, and a file saved in the middle of it opened with the overlay on for good. The same went for your viewports when you opened another file with Load UI off.
 - When two scenes have the same high poly as their locked Reference, picking another one in the first scene no longer unlocks it for the second.
+- With a pen tablet, the highlight only looks at the newest position and skips the points the pen sends in between. On a dense retopo mesh it could fall behind the pen. Drags and pen strokes still use every point.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
 - Outside Retopo Draw, turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean. While you draw, the tint stays.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
