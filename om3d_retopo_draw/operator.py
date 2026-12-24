@@ -531,12 +531,18 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self._start_vert_drag(v, new=True)
         return True
 
+    def _is_drag(self):
+        """Nothing moves until the mouse has gone DRAG_THRESHOLD px, so a click may wobble a little."""
+        self.dragged = self.dragged or (self.mouse - self.press_mouse).length > DRAG_THRESHOLD
+        return self.dragged
+
     def _start_vert_drag(self, v, new=False):
         self.drag_vert = v
         self.drag_new = new
         co = self._screen(self._to_world(v))
         self.drag_offset = (co - self.mouse) if co is not None else Vector((0.0, 0.0))
         self.press_mouse = self.mouse.copy()
+        self.dragged = False
         # a fresh dot can go anywhere (it snaps onto the center line when near it);
         # an existing vert that sits on the center line slides along it
         self.drag_mirror = (False, 0.0) if new else self._mirror_state([v]).get(v, (False, 0.0))
@@ -545,7 +551,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     def _drag_vert_move(self):
         v = self.drag_vert
-        if v is None or not v.is_valid:
+        if v is None or not v.is_valid or not self._is_drag():
             return
         sp = self.mouse + self.drag_offset
         self._snap_reset_marks()
@@ -578,8 +584,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     def _drag_vert_end(self):
         v = self.drag_vert
-        moved = (self.mouse - self.press_mouse).length > DRAG_THRESHOLD
-        if v is not None and v.is_valid and moved:
+        if v is not None and v.is_valid and self.dragged:
             self._snap_commit()
         else:
             self.snap_hits = {}
@@ -589,7 +594,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.drag_vert = None
         if self.drag_new:
             self._undo_push("Add dot")
-        elif moved:
+        elif self.dragged:
             self._undo_push("Move vert")
 
     # ------------------------------------------------------------ fill / delete

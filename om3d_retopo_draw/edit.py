@@ -5,8 +5,6 @@ import bmesh
 from . import core
 from . import draw
 
-from .constants import DRAG_THRESHOLD
-
 
 class TopoEditMixin:
 
@@ -73,6 +71,7 @@ class TopoEditMixin:
         self.drag_kind = kind
         self.drag_screen = [self._screen(self._to_world(v)) for v in self.drag_multi]
         self.press_mouse = self.mouse.copy()
+        self.dragged = False
         self.multi_mirror = self._mirror_state(self.drag_multi)
         if kind == "edge":
             self._snap_begin(self.drag_multi)  # an edge's ends snap like single verts
@@ -81,6 +80,8 @@ class TopoEditMixin:
         self.state = "DRAG_MULTI"
 
     def _multi_move(self):
+        if not self._is_drag():
+            return
         delta = self.mouse - self.press_mouse
         self._snap_reset_marks()
         used = set()
@@ -114,9 +115,8 @@ class TopoEditMixin:
             self.draw_lines = None
 
     def _multi_end(self):
-        verts, kind = self.drag_multi, self.drag_kind
-        moved = (self.mouse - self.press_mouse).length > DRAG_THRESHOLD
-        if moved:
+        kind = self.drag_kind
+        if self.dragged:
             self._snap_commit()
         else:
             self.snap_hits = {}
@@ -125,7 +125,7 @@ class TopoEditMixin:
         self.state = "IDLE"
         self.drag_multi = None
         self.multi_button = None
-        if moved:
+        if self.dragged:
             self._undo_push("Move " + kind)
 
     # ------------------------------------------------------------ delete edge
