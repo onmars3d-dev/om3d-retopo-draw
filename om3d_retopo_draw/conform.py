@@ -149,6 +149,20 @@ def _stored_snapping(scene):
     return {k: (set(v) if isinstance(v, list) else v) for k, v in data.items() if k in SNAP_KEYS}
 
 
+def _write_note(scene, saved):
+    """Keep these settings in the scene, so a file that is saved now has them. None takes the note away."""
+    note = None if saved is None else json.dumps({k: (sorted(v) if isinstance(v, set) else v)
+                                                  for k, v in saved.items()})
+    try:
+        if note is None:
+            if SNAP_PROP in scene:
+                del scene[SNAP_PROP]
+        elif scene.get(SNAP_PROP) != note:
+            scene[SNAP_PROP] = note
+    except (TypeError, AttributeError):
+        pass  # scene not writable right now; the in-memory copy still works
+
+
 def _apply_snapping(scene, on):
     """Switch the forced snapping of one scene on, or give it its own settings back. Every scene
     has its own: after a switch to another scene, the first one's mesh is still in Edit Mode."""
@@ -162,11 +176,7 @@ def _apply_snapping(scene, on):
                 v = getattr(ts, k)
                 saved[k] = set(v) if isinstance(v, set) else v
         _state["snap_saved"][uid] = saved
-        try:
-            scene[SNAP_PROP] = json.dumps({k: (sorted(v) if isinstance(v, set) else v)
-                                           for k, v in saved.items()})
-        except (TypeError, AttributeError):
-            pass  # scene not writable right now; the in-memory copy still works
+        _write_note(scene, saved)
         # set once, when the override starts: the user can still change snapping afterwards
         ts.use_snap = True
         ts.snap_elements = {"FACE_NEAREST"}
@@ -185,11 +195,16 @@ def _apply_snapping(scene, on):
             except (AttributeError, TypeError, ValueError):
                 pass
         _state["snap_saved"].pop(uid, None)
-        try:
-            if SNAP_PROP in scene:
-                del scene[SNAP_PROP]
-        except (TypeError, AttributeError):
-            pass
+        _write_note(scene, None)
+    elif on:
+        _state["snap_saved"][uid] = saved  # the note came with the file
+
+
+@bpy.app.handlers.persistent
+def _after_undo(scene, _depsgraph=None):
+    """Ctrl+Z takes the scene back and our note with it, in Edit Mode too from Blender 5.3 on. The
+    snapping settings stay as they are, so what we know about them is still right."""
+    _write_note(scene, _state["snap_saved"].get(scene.session_uid))
 
 
 # ---------------------------------------------------------------- the deferred conform pass
@@ -274,14 +289,21 @@ def reset_state():
     surface.forget()
 
 
+def _handlers():
+    on = bpy.app.handlers
+    return ((on.depsgraph_update_post, on_depsgraph), (on.undo_post, _after_undo), (on.redo_post, _after_undo))
+
+
 def register():
-    if on_depsgraph not in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.append(on_depsgraph)
+    for handlers, function in _handlers():
+        if function not in handlers:
+            handlers.append(function)
 
 
 def unregister():
-    if on_depsgraph in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.remove(on_depsgraph)
+    for handlers, function in _handlers():
+        if function in handlers:
+            handlers.remove(function)
     if bpy.app.timers.is_registered(_pass):
         bpy.app.timers.unregister(_pass)
     try:

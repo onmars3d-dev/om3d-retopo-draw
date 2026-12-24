@@ -7,6 +7,7 @@
 - On a mesh that goes all the way round the model, an edge or face on the far side no longer blocks the one in front of it. Hovering, dragging or deleting at such a spot did nothing.
 - Clicks in an orthographic view that you turned with the numpad no longer miss the model or land on its far side. Small props had it worst: on a 2 cm model it was up to one click in four.
 - Dragging a vert or an edge past the outline of the model no longer leaves it on top of a neighbour. If another vert caught it on the way out, it stayed there without joining, so you got two verts in one place. Now it goes back to its own last spot.
+- In Blender 5.3, Ctrl+Z in Edit Mode no longer gets Live Conform and your snapping settings mixed up. Before, a file you saved after such a Ctrl+Z kept Face Nearest snapping instead of your own settings, and after a Ctrl+Z back into Edit Mode the verts no longer stuck to the reference while you dragged them.
 - Switching to another scene while Live Conform is on no longer changes the snapping settings of that scene. Turning the add-on off gives every scene its own settings back.
 - Clear Dots is greyed out unless the active mesh is one you drew with Retopo Draw. It used to delete the loose verts of any mesh, a point cloud or a guide for example.
 - In Object Mode the add-on no longer looks through every object in the scene four times a second.

@@ -2,6 +2,8 @@
 """Live Conform and its buttons while the reference is switched off or hidden."""
 import contextlib
 import io
+import os
+import tempfile
 import unittest
 
 import bmesh
@@ -114,6 +116,70 @@ class SnappingWhileDraggingTest(ConformCase):
         scenes.mode("OBJECT")
         bpy.context.view_layer.update()
         self.assertEqual((one.tool_settings.use_snap, one.tool_settings.snap_elements), (False, {"VERTEX"}))
+
+    def test_ctrl_z_before_a_save_keeps_your_own_snapping(self):
+        """From 5.3 on, Ctrl+Z in Edit Mode takes the scene back too, and with it the note of the
+        artist's own settings. The saved file then only had the forced ones."""
+        bpy.context.scene.tool_settings.snap_elements = {"VERTEX"}
+        bpy.ops.ed.undo_push(message="Start")
+        scenes.activate(self.retopo)
+        bpy.ops.object.mode_set("EXEC_DEFAULT", True, mode="EDIT")
+        bpy.context.view_layer.update()
+        self.assertTrue(bpy.context.scene.tool_settings.use_snap)
+        bpy.ops.mesh.select_all("EXEC_DEFAULT", True, action="INVERT")
+        bpy.ops.ed.undo()
+        bpy.context.view_layer.update()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "after_undo.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+            bpy.ops.wm.open_mainfile(filepath=path)
+        bpy.context.view_layer.update()
+        scenes.mode("OBJECT")
+        bpy.context.view_layer.update()
+        snap = bpy.context.scene.tool_settings
+        self.assertEqual((snap.use_snap, snap.snap_elements), (False, {"VERTEX"}))
+
+    def undo_steps(self, *modes):
+        """Go through these modes the way Tab does, each with an undo step, and select in Edit Mode."""
+        for name in modes:
+            bpy.ops.object.mode_set("EXEC_DEFAULT", True, mode=name)
+            bpy.context.view_layer.update()
+            if name == "EDIT":
+                bpy.ops.mesh.select_all("EXEC_DEFAULT", True, action="INVERT")
+                bpy.context.view_layer.update()
+
+    def test_it_snaps_again_after_ctrl_z_back_into_edit_mode(self):
+        snap = bpy.context.scene.tool_settings
+        snap.snap_elements = {"VERTEX"}
+        scenes.activate(self.retopo)
+        bpy.ops.ed.undo_push(message="Start")
+        self.undo_steps("EDIT", "OBJECT")
+        self.assertEqual((snap.use_snap, snap.snap_elements), (False, {"VERTEX"}))
+        bpy.ops.ed.undo()
+        bpy.context.view_layer.update()
+        snap = bpy.context.scene.tool_settings
+        self.assertEqual(self.retopo_now().mode, "EDIT")
+        self.assertEqual((snap.use_snap, snap.snap_elements), (True, {"FACE_NEAREST"}))
+        bpy.ops.ed.redo()
+        bpy.context.view_layer.update()
+        snap = bpy.context.scene.tool_settings
+        self.assertEqual((snap.use_snap, snap.snap_elements), (False, {"VERTEX"}))
+
+    def test_undo_and_redo_leave_a_newer_choice_alone(self):
+        """Blender doesn't undo the snapping settings, so the ones picked last count."""
+        scenes.activate(self.retopo)
+        bpy.context.scene.tool_settings.snap_elements = {"VERTEX"}
+        bpy.ops.ed.undo_push(message="Start")
+        self.undo_steps("EDIT", "OBJECT")
+        bpy.context.scene.tool_settings.snap_elements = {"EDGE"}
+        for step in (bpy.ops.ed.undo, bpy.ops.ed.redo):
+            step()
+            bpy.context.view_layer.update()
+        snap = bpy.context.scene.tool_settings
+        self.assertEqual((snap.use_snap, snap.snap_elements), (False, {"EDGE"}))
+
+    def retopo_now(self):
+        return bpy.context.view_layer.objects.active
 
     def test_switching_the_add_on_off_gives_every_scene_its_snapping_back(self):
         one, two = bpy.context.scene, bpy.data.scenes.new("Two")
