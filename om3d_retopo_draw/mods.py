@@ -143,13 +143,17 @@ def on_reference_changed(self, context):
 
 
 # ---------------------------------------------------------------- Lock Reference
-LOCK_KEY = "om3d_locked_ref"  # scene prop: the object we made unselectable
+LOCK_KEY = "om3d_locked_ref"  # scene prop: the object we made unselectable for this scene
+
+
+def _locked_by_us(obj):
+    return any(scene.get(LOCK_KEY) == obj for scene in bpy.data.scenes)
 
 
 def sync_ref_lock(scene):
     """Make the reference unselectable while Lock Reference is on. Only undoes what we did:
     the previous reference is selectable again, unless the artist had already switched that
-    off before we came along."""
+    off before we came along, or another scene has it locked too."""
     s = getattr(scene, "om3d_topo", None)
     if s is None:
         return
@@ -158,7 +162,7 @@ def sync_ref_lock(scene):
         _unlock(scene)
     if ref is None:
         return
-    if not ref.hide_select:
+    if not ref.hide_select or _locked_by_us(ref):
         ref.hide_select = True
         scene[LOCK_KEY] = ref
     try:
@@ -169,10 +173,10 @@ def sync_ref_lock(scene):
 
 def _unlock(scene):
     obj = scene.get(LOCK_KEY)
-    if obj is not None:
-        obj.hide_select = False
     if LOCK_KEY in scene:
         del scene[LOCK_KEY]
+    if obj is not None and not _locked_by_us(obj):
+        obj.hide_select = False
 
 
 def on_lock_changed(self, context):
