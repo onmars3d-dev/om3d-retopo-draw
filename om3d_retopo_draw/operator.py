@@ -123,7 +123,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
         # always a new tree at the start of a session; Live Conform then shares it
         self.surface = surface.get(context, ref, fresh=True)
-        conform.tag(self.obj)
+        conform.tag(self.obj, ref)
         mods.sync_ref_lock(context.scene)
         try:
             mods.sync(context, self.obj)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirror and Surface Offset modifiers on the retopo mesh."""
 import bpy
+from . import conform
 from . import surface
 
 MIRROR = "OM3D Mirror"
@@ -11,12 +12,13 @@ from .constants import RETOPO_TAG
 
 
 def retopo_object(context):
-    """The mesh Retopo Draw works on: the active mesh that isn't the reference and that
+    """The mesh Retopo Draw works on: the active mesh that isn't a reference and that
     Retopo Draw has already worked on (tagged). An unrelated mesh that just happens to be
     active never gets the Mirror or Offset modifiers."""
     s = context.scene.om3d_topo
     obj = context.view_layer.objects.active
-    if obj is None or obj.type != "MESH" or obj == s.reference or not obj.get(RETOPO_TAG):
+    if (obj is None or obj.type != "MESH" or not obj.get(RETOPO_TAG)
+            or obj in (s.reference, conform.reference_of(obj, s))):
         return None
     return obj
 
@@ -34,7 +36,7 @@ def sync(context, obj=None):
     obj = obj or retopo_object(context)
     if obj is None:
         return
-    ref = s.reference
+    ref = conform.reference_of(obj, s)
 
     m = obj.modifiers.get(MIRROR)
     if s.mirror and ref is not None:

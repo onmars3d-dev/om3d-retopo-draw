@@ -17,7 +17,7 @@ import json
 import bpy
 from . import surface
 
-from .constants import RETOPO_TAG
+from .constants import REF_KEY, RETOPO_TAG
 SNAP_KEYS = ("use_snap", "snap_elements", "use_snap_self", "use_snap_edit", "use_snap_nonedit",
              "use_snap_selectable", "use_snap_translate", "use_snap_rotate", "use_snap_scale",
              "use_snap_project")
@@ -36,14 +36,26 @@ def _settings(context):
     return getattr(context.scene, "om3d_topo", None)
 
 
+def reference_of(obj, s):
+    """The mesh this retopo mesh was drawn on. The panel's Reference only counts for a mesh
+    that was never tied to one. None when the reference it was drawn on has been deleted."""
+    if REF_KEY in obj:
+        return obj[REF_KEY]
+    return s.reference
+
+
 def is_retopo(obj, s):
-    return (obj is not None and obj.type == "MESH" and s is not None and s.reference is not None
-            and obj != s.reference and bool(obj.get(RETOPO_TAG)))
+    if obj is None or obj.type != "MESH" or s is None or not obj.get(RETOPO_TAG):
+        return False
+    return obj != s.reference and reference_of(obj, s) not in (None, obj)
 
 
-def tag(obj):
+def tag(obj, ref=None):
+    """Mark a mesh as retopo, drawn on `ref`."""
     if obj is not None and obj.type == "MESH":
         obj[RETOPO_TAG] = True
+        if ref is not None:
+            obj[REF_KEY] = ref
 
 
 def _topo_running(context):
@@ -71,9 +83,10 @@ def _axis(s):
 def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     """Snap the given BMVerts of obj (in Edit Mode) onto the reference. Returns the count moved."""
     s = s or _settings(context)
-    if s is None or s.reference is None:
+    ref = reference_of(obj, s) if s is not None else None
+    if ref is None:
         return 0
-    sf = surface.get(context, s.reference)
+    sf = surface.get(context, ref)
     axis = _axis(s)
     mw = obj.matrix_world.copy()
     inv = mw.inverted_safe()
@@ -105,7 +118,7 @@ def _make_baseline(context, obj, s):
         bm = bmesh.from_edit_mesh(obj.data)
     except Exception:
         return
-    sf = surface.get(context, s.reference)
+    sf = surface.get(context, reference_of(obj, s))
     mw = obj.matrix_world.copy()
     base = set()
     for v in bm.verts:
@@ -206,21 +219,21 @@ def _pass():
     return None
 
 
-def _watch_reference(context, depsgraph):
+def _watch_reference(depsgraph):
     """The reference changed shape (a sculpt stroke, an edit): its tree is out of date."""
-    s = _settings(context)
-    ref = s.reference if s is not None else None
-    if ref is None:
+    obj_name, mesh_name = surface.source()
+    if obj_name is None:
         return
     for u in depsgraph.updates:
-        if u.is_updated_geometry and u.id.original in (ref, ref.data):
+        if u.is_updated_geometry and u.id.name == (
+                mesh_name if isinstance(u.id, bpy.types.Mesh) else obj_name):
             surface.forget()
             return
 
 
 @bpy.app.handlers.persistent
 def on_depsgraph(scene, depsgraph):
-    _watch_reference(bpy.context, depsgraph)
+    _watch_reference(depsgraph)
     if _state["busy"]:
         return
     context = bpy.context
@@ -289,13 +302,13 @@ class OM3D_OT_conform_selected(bpy.types.Operator):
     def poll(cls, context):
         s = _settings(context)
         obj = context.edit_object
-        return obj is not None and obj.type == "MESH" and s is not None and s.reference is not None \
-            and obj != s.reference
+        return obj is not None and obj.type == "MESH" and s is not None \
+            and reference_of(obj, s) not in (None, obj)
 
     def execute(self, context):
         s = _settings(context)
         obj = context.edit_object
-        tag(obj)
+        tag(obj, reference_of(obj, s))
         bm = bmesh.from_edit_mesh(obj.data)
         verts = [v for v in bm.verts if v.select]
         if not verts:
@@ -329,7 +342,7 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
     def execute(self, context):
         s = _settings(context)
         obj = context.edit_object
-        tag(obj)
+        tag(obj, reference_of(obj, s))
         bm = bmesh.from_edit_mesh(obj.data)
         before = {_key(v.co) for v in bm.verts}  # element refs don't survive the bridge op
         _state["busy"] = True

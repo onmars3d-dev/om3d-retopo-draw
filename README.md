@@ -60,6 +60,8 @@ You don't have to stay in Retopo Draw. With Live Conform on, Blender's own tools
 - **Conform Selected** snaps the selected verts, edges or faces back onto the surface.
 - **Bridge Selected** bridges two selected edge loops with divisions that follow the surface.
 
+Each retopo mesh remembers the reference it was drawn on, so a scene can hold several (a body and boots, say) and every mesh stays on its own. To move a mesh to another reference, set Reference and start Retopo Draw on that mesh again.
+
 ## Recovery copy
 
 Blender pauses its autosave while a tool like Retopo Draw is running, so the add-on keeps its own recovery copy while you draw. It follows Blender's Auto Save preference: same switch, same interval, same temp folder (Preferences > Save & Load, and File Paths > Temporary Files). The copy is named after your file, for example `body_12345_retopo_autosave_1.blend`, and each new one replaces the last. Your own file is never written to.

@@ -173,6 +173,11 @@ def get(context, ref, fresh=False):
     return _cache["surface"]
 
 
+def source():
+    """Names of the object and mesh the cached tree was made from, or (None, None)."""
+    return _cache["key"][:2] if _cache["key"] is not None else (None, None)
+
+
 def forget():
     """The reference changed shape, or another file was loaded: build a new tree next time."""
     _cache["key"] = None
