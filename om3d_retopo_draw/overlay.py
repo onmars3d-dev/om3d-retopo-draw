@@ -244,6 +244,16 @@ def _view_spaces():
                 yield area, area.spaces.active
 
 
+def _claimed():
+    """(area, viewport, the user's own value) for every viewport where we switched the overlay on, also
+    in the workspaces you don't see now."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in area.spaces:
+                if space.type == "VIEW_3D" and space.as_pointer() in _saved:
+                    yield area, space, _saved[space.as_pointer()]
+
+
 def _retopo_wanted(context):
     if getattr(context.window_manager, "om3d_topo_running", False):
         return True  # Retopo Draw shows it while the mode is on
@@ -270,22 +280,39 @@ def _sync_retopology():
     so its own verts, edges and selection draw in front of the reference. The user's
     setting comes back when they leave Edit Mode, turn the toggle off, or start Retopo Draw."""
     try:
-        want = _retopo_wanted(bpy.context)
-        for area, sp in _view_spaces():
-            key = sp.as_pointer()
-            ov = sp.overlay
-            if want:
+        if _retopo_wanted(bpy.context):
+            for area, sp in _view_spaces():
+                key = sp.as_pointer()
+                ov = sp.overlay
                 if key not in _saved:
                     _saved[key] = ov.show_retopology
                 if not ov.show_retopology:
                     ov.show_retopology = True
                     area.tag_redraw()
-            elif key in _saved:
-                ov.show_retopology = _saved.pop(key)
-                area.tag_redraw()
+        elif _saved:
+            _restore_all()
     except Exception:
         pass
     return 0.25
+
+
+@bpy.app.handlers.persistent
+def _before_save(*_file):
+    """What gets saved is the user's own value, in a recovery copy too."""
+    for _area, space, own in _claimed():
+        space.overlay.show_retopology = own
+
+
+@bpy.app.handlers.persistent
+def _after_save(*_file):
+    for _area, space, _own in _claimed():
+        space.overlay.show_retopology = True
+
+
+@bpy.app.handlers.persistent
+def _before_load(*_file):
+    """Blender keeps these viewports when Load UI is off."""
+    _restore_all()
 
 
 def reset_state():
@@ -296,10 +323,9 @@ def reset_state():
 
 def _restore_all():
     try:
-        for area, sp in _view_spaces():
-            key = sp.as_pointer()
-            if key in _saved:
-                sp.overlay.show_retopology = _saved.pop(key)
+        for area, space, own in _claimed():
+            space.overlay.show_retopology = own
+            area.tag_redraw()
     except Exception:
         pass
     _saved.clear()
@@ -323,12 +349,20 @@ def on_setting_changed(self, context):
                 area.tag_redraw()
 
 
+FILE_HANDLERS = [("save_pre", _before_save), ("save_post", _after_save), ("load_pre", _before_load)]
+if hasattr(bpy.app.handlers, "save_post_fail"):  # not in every version
+    FILE_HANDLERS.append(("save_post_fail", _after_save))
+
+
 def register():
     if _state["handle"] is None:
         _state["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_VIEW")
     bpy.types.VIEW3D_HT_header.append(header_button)
     if _on_depsgraph not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
+    for name, handler in FILE_HANDLERS:
+        if handler not in getattr(bpy.app.handlers, name):
+            getattr(bpy.app.handlers, name).append(handler)
     if not bpy.app.timers.is_registered(_sync_retopology):
         bpy.app.timers.register(_sync_retopology, first_interval=0.25, persistent=True)
 
@@ -346,6 +380,9 @@ def unregister():
         _state["handle"] = None
     if _on_depsgraph in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
+    for name, handler in FILE_HANDLERS:
+        if handler in getattr(bpy.app.handlers, name):
+            getattr(bpy.app.handlers, name).remove(handler)
     if bpy.app.timers.is_registered(_sync_retopology):
         bpy.app.timers.unregister(_sync_retopology)
     _restore_all()

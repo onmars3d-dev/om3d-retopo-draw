@@ -4,6 +4,8 @@
 There is no GPU in background mode, so the draw callback runs in a stand-in viewport (the front
 view from scenes.py) and the tests look at what it would have drawn.
 """
+import os
+import tempfile
 import time
 import types
 import unittest
@@ -419,3 +421,68 @@ class RetopologyOverlayTest(OverlayCase):
         scenes.mode("EDIT")
         self.assertEqual((self.retopo.mode, bpy.context.object), ("EDIT", self.other))
         self.assertTrue(overlay._retopo_wanted(bpy.context))
+
+
+class ArtistsOwnValueTest(OverlayCase):
+    """What the artist has set for that overlay comes back when it doesn't have to be on any more, and
+    a file saved in the meantime has it too."""
+
+    OWN = {"Layout": False, "Modeling": False, "Sculpting": True}  # Layout is the workspace you see
+    ON = dict.fromkeys(OWN, True)
+
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.folder.name, "a.blend")
+        for name, own in self.OWN.items():
+            self.viewport_in(name).overlay.show_retopology = own
+        scenes.activate(self.retopo)
+        scenes.mode("EDIT")
+        for name in ("Modeling", "Sculpting"):
+            overlay.claim_retopology(self.viewport_in(name))  # Retopo Draw was started there
+        overlay._sync_retopology()
+        self.assertEqual(self.shown(), self.ON)
+
+    def tearDown(self):
+        super().tearDown()
+        self.folder.cleanup()
+
+    @staticmethod
+    def viewport_in(workspace):
+        return next(a.spaces.active for a in bpy.data.screens[workspace].areas if a.type == "VIEW_3D")
+
+    def shown(self):
+        return {name: self.viewport_in(name).overlay.show_retopology for name in self.OWN}
+
+    def test_in_a_file_that_is_saved_while_it_is_on(self):
+        for copy in (True, False):  # True is how the recovery copies are written
+            bpy.ops.wm.save_as_mainfile(filepath=self.path, copy=copy)
+            self.assertEqual(self.shown(), self.ON)  # and you go on
+            os.rename(self.path, self.path + str(copy))
+        for copy in (True, False):
+            bpy.ops.wm.open_mainfile(filepath=self.path + str(copy))
+            self.assertEqual((bpy.context.mode, self.shown()), ("EDIT_MESH", self.OWN))
+
+    def test_you_go_on_after_a_save_that_failed(self):
+        with self.assertRaises(RuntimeError):
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(self.folder.name, "no such folder", "a.blend"))
+        self.assertEqual(self.shown(), self.ON)
+        scenes.mode("OBJECT")
+        overlay._sync_retopology()
+        self.assertEqual(self.shown(), self.OWN)
+
+    def test_after_edit_mode_also_in_a_workspace_you_do_not_see(self):
+        scenes.mode("OBJECT")
+        overlay._sync_retopology()
+        self.assertEqual(self.shown(), self.OWN)
+
+    def test_when_the_add_on_is_turned_off(self):
+        overlay.unregister()
+        self.assertEqual(self.shown(), self.OWN)
+        overlay.register()
+
+    def test_when_another_file_is_opened_that_keeps_these_viewports(self):
+        """Load UI off in the preferences or in the file browser."""
+        bpy.data.libraries.write(self.path, {bpy.context.scene})
+        bpy.ops.wm.open_mainfile(filepath=self.path, load_ui=False)
+        self.assertEqual(self.shown(), self.OWN)
