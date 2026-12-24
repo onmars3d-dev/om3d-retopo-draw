@@ -40,7 +40,7 @@ def _shader(name, fallback="UNIFORM_COLOR"):
 
 
 def _points(coords, size, color):
-    if not coords:
+    if not len(coords):  # a list, or an array from overlay.py
         return
     sh = _shader("POINT_UNIFORM_COLOR")
     gpu.state.point_size_set(size)
@@ -50,7 +50,7 @@ def _points(coords, size, color):
 
 
 def _lines(coords, width, color):
-    if not coords:
+    if not len(coords):
         return
     sh = _shader("POLYLINE_UNIFORM_COLOR")
     region = bpy.context.region
@@ -65,7 +65,7 @@ def _lines(coords, width, color):
 
 
 def _tris(coords, color):
-    if not coords:
+    if not len(coords):
         return
     sh = _shader("UNIFORM_COLOR")
     batch = batch_for_shader(sh, "TRIS", {"pos": coords})

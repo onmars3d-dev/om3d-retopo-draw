@@ -7,18 +7,20 @@ import types
 import bmesh
 import bpy
 import gpu
-from mathutils import Vector
+import numpy as np
+from mathutils import Matrix, Vector
 
 from . import draw
 from . import mods
 
 from .constants import RETOPO_TAG
 
-_state = {"dirty": set(), "geo": {}, "views": {}, "handle": None, "err": None, "all_dirty": True}
+_state = {"geo": {}, "handle": None, "err": None}  # geo: object name -> what _build made of its mesh
 
 
-def mark_dirty(*_args):
-    _state["all_dirty"] = True
+def forget():
+    """Go through every mesh again at the next redraw."""
+    _state["geo"] = {}
 
 
 def _targets(context):
@@ -37,82 +39,116 @@ def _targets(context):
 
 
 def _build(obj, s):
-    # offset and mirrored half come from the mesh's own modifiers: the panel may be set up
-    # for another mesh by now
-    mw = obj.matrix_world
-    nmat = mw.to_3x3().inverted_safe().transposed()
+    """Go through the mesh once and note what to draw of it, as arrays: its verts in its own
+    space, and the vert numbers of the triangles, edges, dots and verts. Same look as Retopo Draw
+    (full tint, black edges). In Edit Mode, selected parts are left out so Blender's own selection
+    colors show through."""
     edit = obj.mode == "EDIT"
     if edit:
-        bm, own = bmesh.from_edit_mesh(obj.data), False
+        bm = bmesh.from_edit_mesh(obj.data)
     else:
-        bm, own = bmesh.new(), True
+        bm = bmesh.new()
         bm.from_mesh(obj.data)
     try:
-        o = obj.modifiers.get(mods.OFFSET)
-        off = o.offset if o is not None and o.show_viewport else 0.0
-        if off > 0.0:
-            bm.normal_update()
-
-            def P(v):
-                return mw @ v.co + (nmat @ v.normal).normalized() * off
-        else:
-            def P(v):
-                return mw @ v.co
-        fdata = {}
-
-        def fd(f):
-            d = fdata.get(f)
-            if d is None:
-                f.normal_update()
-                d = fdata[f] = (mw @ f.calc_center_median(), (nmat @ f.normal).normalized())
-            return d
-
-        g = types.SimpleNamespace(ov_tris=[], ov_tri_faces=[], ov_edges=[], ov_edge_faces=[],
-                                  dots=[], verts=[], ghost_tris=[], ghost_edges=[], edge_len=0.0)
-        # Same look as Retopo Draw (full tint, black edges). In Edit Mode, selected faces
-        # and edges are left out so Blender's own selection colors show through.
-        for lt in bm.calc_loop_triangles():
-            f = lt[0].face
-            if f.hide or (edit and f.select):
-                continue
-            g.ov_tris += [P(l.vert) for l in lt]
-            g.ov_tri_faces.append(fd(f))
-        total = 0.0
+        bm.normal_update()
+        bm.verts.index_update()
+        bm.faces.index_update()
+        tris, tri_face, edges, wire, link_edge, link_face, dots, verts = ([] for _ in range(8))
+        for a, b, c in bm.calc_loop_triangles():
+            f = a.face
+            if not (f.hide or (edit and f.select)):
+                tris += (a.vert.index, b.vert.index, c.vert.index)
+                tri_face.append(f.index)
+        cull = s.cull_backfaces
         for e in bm.edges:
-            if e.hide:
-                continue
-            a, b = P(e.verts[0]), P(e.verts[1])
-            total += (a - b).length
-            if edit and e.select:
-                continue
-            g.ov_edges += [a, b]
-            g.ov_edge_faces.append([fd(f) for f in e.link_faces])
-        n = len(bm.edges)
-        g.edge_len = total / n if n else 0.0
+            if not (e.hide or (edit and e.select)):
+                if cull:  # which faces it belongs to, only needed for that
+                    faces = [f.index for f in e.link_faces]
+                    link_edge += [len(wire)] * len(faces)
+                    link_face += faces
+                    wire.append(not faces)
+                a, b = e.verts
+                edges += (a.index, b.index)
         for v in bm.verts:
-            if v.hide:
-                continue
-            if not v.link_edges:
-                g.dots.append(P(v))
-            elif edit and not v.select:
-                g.verts.append(P(v))  # selected ones are left to Blender
-        m = obj.modifiers.get(mods.MIRROR)
-        if m is not None and m.show_viewport:
-            centre = (m.mirror_object or obj).matrix_world
-            inv = centre.inverted_safe()
+            if not v.hide:
+                if not v.link_edges:
+                    dots.append(v.index)
+                elif edit and not v.select:
+                    verts.append(v.index)  # selected ones are left to Blender
 
-            def R(p, ax):
-                w = inv @ p
-                w[ax] = -w[ax]
-                return centre @ w
-            for ax in range(3):
-                if m.use_axis[ax]:
-                    g.ghost_tris += [R(p, ax) for p in g.ov_tris + g.ghost_tris]
-                    g.ghost_edges += [R(p, ax) for p in g.ov_edges + g.ghost_edges]
-        return g
+        def ints(numbers):
+            return np.array(numbers, dtype=np.int32)
+        return types.SimpleNamespace(
+            mode=obj.mode, mesh=obj.data.name_full, cull=cull, placed=None, views={},
+            co=np.array([c for v in bm.verts for c in v.co], dtype=np.float32).reshape(-1, 3),
+            no=np.array([c for v in bm.verts for c in v.normal], dtype=np.float32).reshape(-1, 3),
+            tris=ints(tris), edges=ints(edges), dots=ints(dots), verts=ints(verts),
+            tri_face=ints(tri_face), faces=len(bm.faces), wire=np.array(wire, dtype=bool),
+            link_edge=ints(link_edge), link_face=ints(link_face))
     finally:
-        if own:
+        if not edit:
             bm.free()
+
+
+def _apply(m, points):
+    m = np.array(m, dtype=np.float32)
+    return points @ m[:3, :3].T + m[:3, 3]
+
+
+def _place(obj, g):
+    """Where the mesh is in the scene: its verts in world space, then the same for every mirrored
+    copy. The offset and the mirror come from the mesh's own modifiers: the panel may be set up
+    for another mesh by now."""
+    o, m = obj.modifiers.get(mods.OFFSET), obj.modifiers.get(mods.MIRROR)
+    off = o.offset if o is not None and o.show_viewport else 0.0
+    mw = obj.matrix_world.copy()
+    copies = [Matrix()]
+    if m is not None and m.show_viewport:
+        centre = (m.mirror_object or obj).matrix_world
+        for axis, on in zip(Matrix().to_3x3(), m.use_axis):
+            if on:
+                flip = centre @ Matrix.Scale(-1.0, 4, axis) @ centre.inverted_safe()
+                copies += [flip @ c for c in copies]
+    if g.placed == (mw, off, copies):
+        return
+    g.placed, g.views = (mw, off, copies), {}
+    world = _apply(mw, g.co)
+    if off:
+        no = g.no @ np.array(mw.to_3x3().inverted_safe(), dtype=np.float32)
+        world += no * (off / np.maximum(np.linalg.norm(no, axis=1, keepdims=True), 1e-9))
+    g.world = np.stack([_apply(c, world) for c in copies])
+    ends = world[g.edges].reshape(-1, 2, 3)
+    g.edge_len = float(np.linalg.norm(ends[:, 0] - ends[:, 1], axis=1).mean()) if len(ends) else 0.0
+
+
+def _front(g, cull, to_eye):
+    """The vert numbers of the triangles and edges to draw: with Backface Culling only the faces
+    turned towards the viewer, and the edges of at least one such face (loose edges always)."""
+    if not cull:
+        return g.tris, g.edges
+    tris = g.tris.reshape(-1, 3)
+    a, b, c = (g.world[0][tris[:, i]] for i in range(3))
+    out = np.cross(b - a, c - a) * (-1.0 if g.placed[0].is_negative else 1.0)
+    facing = np.bincount(g.tri_face, (out * to_eye[0][tris[:, 0]]).sum(axis=1), g.faces) > 0.0
+    edge = g.wire.copy()
+    edge[g.link_edge[facing[g.link_face]]] = True
+    return tris[facing[g.tri_face]].ravel(), g.edges.reshape(-1, 2)[edge].ravel()
+
+
+def _view(g, rv3d, off, cull):
+    """The points to draw in this view. Flat faces dip under a curved high poly, so everything is
+    pulled towards the eye, along each point's view ray, so nothing slides on screen."""
+    if rv3d.is_perspective:
+        to_eye = np.array(rv3d.view_matrix.inverted().translation, dtype=np.float32) - g.world
+        lifted = g.world + to_eye * (off / np.maximum(np.linalg.norm(to_eye, axis=2, keepdims=True), 1e-9))
+    else:
+        toward = np.array(rv3d.view_rotation @ Vector((0.0, 0.0, 1.0)), dtype=np.float32)
+        to_eye = np.broadcast_to(toward, g.world.shape)
+        lifted = g.world + toward * off
+    tris, edges = _front(g, cull, to_eye)
+    mesh, ghosts = lifted[0], lifted[1:]
+    return {"tris": mesh[tris], "edges": mesh[edges], "dots": mesh[g.dots], "verts": mesh[g.verts],
+            "gtris": ghosts[:, g.tris].reshape(-1, 3), "gedges": ghosts[:, g.edges].reshape(-1, 3)}
 
 
 def _draw():
@@ -124,8 +160,6 @@ def _draw():
         rv3d = context.region_data
         if rv3d is None:
             return
-        if _state["all_dirty"]:
-            _state["geo"], _state["views"], _state["all_dirty"] = {}, {}, False
         for obj in objs:
             _draw_obj(context, rv3d, s, obj)
     except ReferenceError:
@@ -139,36 +173,23 @@ def _draw():
 
 
 def _draw_obj(context, rv3d, s, obj):
-    name = obj.name
-    g = _state["geo"].get(name)
-    if g is None or g.mode != obj.mode:
-        g = _state["geo"][name] = _build(obj, s)
-        g.mode = obj.mode
-    persp = rv3d.is_perspective
-    eye = rv3d.view_matrix.inverted().translation
-    toward = rv3d.view_rotation @ Vector((0.0, 0.0, 1.0))
+    g = _state["geo"].get(obj.name_full)
+    cull = s.cull_backfaces
+    if g is None or (g.mode, g.mesh) != (obj.mode, obj.data.name_full) or (cull and not g.cull):
+        g = _state["geo"][obj.name_full] = _build(obj, s)
+    _place(obj, g)
     try:
         user_off = context.space_data.overlay.retopology_offset
     except Exception:
         user_off = 0.0
     off = max(user_off, rv3d.view_distance * 0.006, g.edge_len * 0.2)
-
-    def lifted(pts):
-        if persp:
-            return [p + (eye - p).normalized() * off for p in pts]
-        return [p + toward * off for p in pts]
-
-    cull = s.cull_backfaces
-    key = (context.region.as_pointer(), name)
-    vkey = (tuple(tuple(r) for r in rv3d.view_matrix), round(off, 7), cull)
-    vc = _state["views"].get(key)
-    if vc is None or vc["key"] != vkey:
-        tris = draw._front_tris(g, persp, eye, toward) if cull else g.ov_tris
-        edges = draw._front_edges(g, persp, eye, toward) if cull else g.ov_edges
-        vc = {"key": vkey, "tris": lifted(tris), "edges": lifted(edges),
-              "dots": lifted(g.dots), "verts": lifted(g.verts),
-              "gtris": lifted(g.ghost_tris), "gedges": lifted(g.ghost_edges)}
-        _state["views"][key] = vc
+    key = (rv3d.view_matrix.copy(), rv3d.is_perspective, round(off, 7), cull)
+    region = context.region.as_pointer()
+    if region not in g.views or g.views[region][0] != key:
+        if len(g.views) > 8:
+            g.views.clear()  # viewports that were closed
+        g.views[region] = (key, _view(g, rv3d, off, cull))
+    vc = g.views[region][1]
 
     op = s.face_opacity
     gpu.state.blend_set("ALPHA")
@@ -176,19 +197,16 @@ def _draw_obj(context, rv3d, s, obj):
     gpu.state.depth_mask_set(False)
     if op > 0.0:
         draw._tris(vc["tris"], (*s.face_color, op))
-        if vc["gtris"]:
-            draw._tris(vc["gtris"], (*s.face_color, op * 0.35))
+        draw._tris(vc["gtris"], (*s.face_color, op * 0.35))
     if s.edge_opacity > 0.0:
         draw._lines(vc["edges"], 2.0, (*s.edge_color, s.edge_opacity))
-        if vc["gedges"]:
-            draw._lines(vc["gedges"], 1.0, (*s.edge_color, s.edge_opacity * 0.35))
+        draw._lines(vc["gedges"], 1.0, (*s.edge_color, s.edge_opacity * 0.35))
     # vertex select mode: unselected verts on top of the tint, in Blender's vertex color
-    if vc["verts"] and obj.mode == "EDIT" and context.tool_settings.mesh_select_mode[0]:
+    if obj.mode == "EDIT" and context.tool_settings.mesh_select_mode[0]:
         th = context.preferences.themes[0].view_3d
         size = th.vertex_size * 2.0 * context.preferences.system.ui_scale
         draw._points(vc["verts"], max(size, 4.0), (*th.vertex, 1.0))
-    if vc["dots"]:
-        draw._points(vc["dots"], 9.0, draw.COL_DOT)
+    draw._points(vc["dots"], 9.0, draw.COL_DOT)
     gpu.state.point_size_set(1.0)
     gpu.state.depth_mask_set(True)
     gpu.state.depth_test_set("NONE")
@@ -259,7 +277,7 @@ def _sync_retopology():
 def reset_state():
     """A new file was loaded: saved overlay values belonged to the old file's viewports."""
     _saved.clear()
-    mark_dirty()
+    forget()
 
 
 def _restore_all():
@@ -275,11 +293,16 @@ def _restore_all():
 
 @bpy.app.handlers.persistent
 def _on_depsgraph(scene, depsgraph):
-    mark_dirty()
+    """A changed mesh is gone through again. That includes a new selection in Edit Mode, and undo.
+    Moving things, the retopo mesh too, needs no more than _place, and playback nothing."""
+    geo = _state["geo"]
+    if geo and depsgraph.id_type_updated("MESH"):
+        changed = {u.id.name_full for u in depsgraph.updates if isinstance(u.id, bpy.types.Mesh)}
+        _state["geo"] = {name: g for name, g in geo.items() if g.mesh not in changed}
 
 
 def on_setting_changed(self, context):
-    mark_dirty()
+    forget()
     for win in context.window_manager.windows:
         for area in win.screen.areas:
             if area.type == "VIEW_3D":
