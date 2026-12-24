@@ -168,7 +168,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.drag_multi = None
         self._surface_guard_init()
         self._mirror_init()
-        self.snap_hits = {}
+        self.snap_hits, self.snap_own = {}, {}
         self.snap_pts = []
         self.snap_segs = []
         self.snap_verts = {}

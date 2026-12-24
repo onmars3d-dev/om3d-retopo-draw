@@ -109,6 +109,7 @@ class TopoSymmetryMixin:
         self.snap_verts = verts
         self.snap_edges = edges
         self.snap_hits = {}
+        self.snap_own = {}  # where each moving vert was before it snapped
         self.snap_pts = []
         self.snap_segs = []
 
@@ -136,7 +137,10 @@ class TopoSymmetryMixin:
     def _snap_apply(self, v, sp, used=()):
         """Move v onto its snap target if one is in range. Returns True when snapped."""
         hit = self._snap_find(sp, used)
-        self.snap_hits.pop(v, None)
+        if self.snap_hits.pop(v, None) is None:
+            self.snap_own[v] = v.co.copy()
+        else:
+            v.co = self.snap_own[v]  # let go: with no surface under the mouse it stays there, not on the target
         if hit is None:
             return False
         if hit[0] == "vert":

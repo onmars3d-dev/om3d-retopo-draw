@@ -71,3 +71,21 @@ class DragTest(unittest.TestCase):
         self.session.send("LEFTMOUSE", "RELEASE", (62, 60))
         self.assertNotEqual(self.places(), self.before)
         self.assertEqual(self.session.undo_steps, ["Move vert"])
+
+    def test_past_the_edge_of_the_reference_a_dragged_vert_is_not_left_on_another(self):
+        """On the way out a vert close by catches it. Further out there is no surface to follow, and it lets go again."""
+        bm = self.session.bm
+        a, b, near = (bm.verts.new(self.session._ray_ref(scenes.pixel(xy))) for xy in ((180, -40), (180, 40), (186, 40)))
+        bm.edges.new((a, b))
+        self.session._commit()
+        for what, xy in (("vert", (180, 40)), ("edge", (180, 0))):
+            with self.subTest(what):
+                own = b.co.copy()
+                self.session.move(xy)
+                self.session.send("LEFTMOUSE", "PRESS", xy)
+                self.session.move((xy[0] + 8, xy[1]))
+                self.assertEqual(b.co, near.co)
+                self.session.move((xy[0] + 24, xy[1]))
+                self.session.send("LEFTMOUSE", "RELEASE", (xy[0] + 24, xy[1]))
+                self.assertTrue(b.is_valid and near.is_valid)
+                self.assertEqual(b.co, own)
