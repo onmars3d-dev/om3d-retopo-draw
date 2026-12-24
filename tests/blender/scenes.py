@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Small scenes, and a Retopo Draw session that runs without a window.
+
+Blender has no region data in background mode, so Session borrows the operator's own methods
+and gets a stand-in viewport: a front view, orthographic, 1000 x 800 px, 200 px per metre,
+with the world origin in the middle. Everything else (scene, meshes, handlers) is real.
+"""
+import types
+
+import bpy
+from mathutils import Matrix
+
+from om3d_retopo_draw import operator as op_mod
+
+W, H, PX = 1000, 800, 200.0
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return bpy.context.scene.om3d_topo
+
+
+def activate(obj):
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    return obj
+
+
+def mode(name):
+    if bpy.context.object is not None and bpy.context.object.mode != name:
+        bpy.ops.object.mode_set(mode=name)
+
+
+def sphere(name, loc=(0, 0, 0), radius=1.0, sub=4):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=radius, location=loc)
+    bpy.context.object.name = name
+    return bpy.context.object
+
+
+def uv_sphere(name, rings):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=2 * rings, ring_count=rings, radius=1)
+    bpy.context.object.name = name
+    return bpy.context.object
+
+
+def mesh(name, verts, faces=()):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], list(faces))
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return activate(obj)
+
+
+class Context:
+    """bpy.context, with some members replaced."""
+
+    def __init__(self, **members):
+        self.__dict__.update(members)
+
+    def __getattr__(self, name):
+        return getattr(bpy.context, name)
+
+
+def front_view():
+    view = Matrix.Rotation(-1.5707963267948966, 4, "X")  # looking along +Y, Z up
+    view.translation.z = -10.0
+    window = Matrix.Diagonal((2 * PX / W, 2 * PX / H, -0.01, 1.0))
+    return types.SimpleNamespace(is_perspective=False, view_perspective="ORTHO", view_matrix=view,
+                                 perspective_matrix=window @ view, view_distance=10.0,
+                                 view_rotation=view.to_quaternion().inverted())
+
+
+class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
+    """A running Retopo Draw session. send() plays one event, the way Blender does."""
+
+    def __init__(self):
+        self.reports = []
+        region = types.SimpleNamespace(type="WINDOW", x=0, y=0, width=W, height=H, data=front_view())
+        self.view = types.SimpleNamespace(type="VIEW_3D", regions=[region], tag_redraw=lambda: None,
+                                          spaces=types.SimpleNamespace(active=None))
+        wm = types.SimpleNamespace(om3d_topo_running=False, windows=[], modal_handler_add=lambda op: None)
+        self.ctx = Context(area=self.view, screen=types.SimpleNamespace(areas=[self.view]),
+                           window_manager=wm, window=types.SimpleNamespace(modal_operators=[]))
+
+    def report(self, kind, text):
+        self.reports.append(text)
+
+    def start(self):
+        return self.invoke(self.ctx, self.event("MOUSEMOVE", "NOTHING", (0, 0)))
+
+    @staticmethod
+    def event(kind, value, xy, ctrl=False, shift=False, alt=False):
+        return types.SimpleNamespace(type=kind, value=value, mouse_x=W / 2 + xy[0], mouse_y=H / 2 + xy[1],
+                                     ctrl=ctrl, shift=shift, alt=alt)
+
+    def send(self, kind, value="PRESS", xy=(0, 0), **keys):
+        return self._modal(self.ctx, self.event(kind, value, xy, **keys))
+
+    def move(self, xy, **keys):
+        return self.send("MOUSEMOVE", "NOTHING", xy, **keys)
+
+    def click(self, xy, **keys):
+        self.move(xy, **keys)
+        self.send("LEFTMOUSE", "PRESS", xy, **keys)
+        return self.send("LEFTMOUSE", "RELEASE", xy, **keys)
+
+    def drag(self, a, b, steps=6, **keys):
+        self.move(a, **keys)
+        self.send("LEFTMOUSE", "PRESS", a, **keys)
+        for i in range(1, steps + 1):
+            self.move((a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps), **keys)
+        return self.send("LEFTMOUSE", "RELEASE", b, **keys)
+
+    def stop(self):
+        self._finish(self.ctx)
+
+
+for _name, _value in vars(op_mod.OM3D_OT_retopo_draw).items():
+    if isinstance(_value, (types.FunctionType, property)) and not _name.startswith("__"):
+        setattr(Session, _name, _value)
+Session.NAV_EVENTS, Session.MOVE_EVENTS = op_mod.NAV_EVENTS, op_mod.MOVE_EVENTS

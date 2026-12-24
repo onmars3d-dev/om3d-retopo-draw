@@ -172,7 +172,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 bpy.app.handlers.depsgraph_update_post.append(_mark_dirty)
 
             wm.om3d_topo_running = True
-            context.workspace.status_text_set(status_text(settings))
+            self.workspace = context.workspace  # the text is stored on it, even after a switch
+            self.workspace.status_text_set(status_text(settings))
             self._refresh(event)
             _tag_all(context)
         except Exception:
@@ -717,7 +718,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _modal(self, context, event):
         wm = context.window_manager
         try:
-            alive = (self.obj.mode == "EDIT" and wm.om3d_topo_running
+            # the area first: after a workspace switch it is on another screen, and after the
+            # viewport was closed nothing else about it can be read
+            alive = (any(a == self.area for a in context.screen.areas)
+                     and self.obj.mode == "EDIT" and wm.om3d_topo_running
                      and self.area.type == "VIEW_3D"
                      and context.view_layer.objects.active == self.obj)
         except ReferenceError:
@@ -931,7 +935,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         except ValueError:
             pass
         try:
-            context.workspace.status_text_set(None)
+            self.workspace.status_text_set(None)
         except Exception:
             pass
         try:

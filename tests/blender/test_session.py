@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Starting, running and ending a Retopo Draw session."""
+import types
+import unittest
+
+import bpy
+
+import scenes
+
+
+class SessionCase(unittest.TestCase):
+    def setUp(self):
+        self.s = scenes.reset()
+        self.ref = scenes.sphere("High")
+        self.s.reference = self.ref
+        self.session = scenes.Session()
+
+    def tearDown(self):
+        self.session.stop()
+        scenes.mode("OBJECT")
+
+
+class DrawingTest(SessionCase):
+    def test_four_dots_and_a_fill_make_a_quad_on_the_surface(self):
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"})
+        for xy in ((-60, -60), (60, -60), (60, 60), (-60, 60)):
+            self.session.click(xy)
+        self.session.click((0, 0), shift=True)
+        bm = self.session.bm
+        self.assertEqual((len(bm.verts), len(bm.faces)), (4, 1))
+        self.assertTrue(all(abs(v.co.length - 1.0) < 0.02 for v in bm.verts))
+
+
+class ViewportGoneTest(SessionCase):
+    def test_a_click_after_switching_workspace_ends_the_mode_and_adds_nothing(self):
+        self.session.start()
+        self.session.click((0, 0))
+        self.session.ctx.screen = types.SimpleNamespace(
+            areas=[types.SimpleNamespace(type="IMAGE_EDITOR")])
+        result = self.session.send("LEFTMOUSE", "PRESS", (120, 0))
+        self.assertEqual(result, {"FINISHED"})
+        self.assertFalse(self.session.ctx.window_manager.om3d_topo_running)
+        self.assertEqual(len(self.session.bm.verts), 1)
+
+    def test_the_status_bar_text_is_removed_from_the_workspace_the_mode_started_in(self):
+        texts = {}
+
+        def workspace(name):
+            return types.SimpleNamespace(status_text_set=lambda text: texts.__setitem__(name, text))
+        self.session.ctx.workspace = workspace("Layout")
+        self.session.start()
+        self.assertTrue(texts["Layout"])
+        self.session.ctx.workspace = workspace("UV Editing")
+        self.session.ctx.screen = types.SimpleNamespace(areas=[])
+        self.session.move((0, 0))
+        self.assertIsNone(texts["Layout"])
