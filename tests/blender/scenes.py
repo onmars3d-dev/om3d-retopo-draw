@@ -90,6 +90,18 @@ def front_view():
                                  view_rotation=view.to_quaternion().inverted(), lock_rotation=False)
 
 
+def perspective_view(eye, target=(0, 0, 0)):
+    """What a viewport sees from `eye` with Blender's 50 mm lens."""
+    turn = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y")
+    view = (Matrix.Translation(eye) @ turn.to_matrix().to_4x4()).inverted()
+    near, far, half = 0.01, 1000.0, 0.72  # half: of the width that is in view 1 m away
+    window = Matrix(((1 / half, 0, 0, 0), (0, W / H / half, 0, 0),
+                     (0, 0, -(far + near) / (far - near), -2 * far * near / (far - near)), (0, 0, -1, 0)))
+    return types.SimpleNamespace(is_perspective=True, view_perspective="PERSP", view_matrix=view,
+                                 perspective_matrix=window @ view, view_distance=(Vector(eye) - Vector(target)).length,
+                                 view_rotation=turn, lock_rotation=False)
+
+
 class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
     """A running Retopo Draw session. send() plays one event, the way Blender does."""
 
@@ -107,6 +119,10 @@ class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
 
     def start(self):
         return self.invoke(self.ctx, self.event("MOUSEMOVE", "NOTHING", (0, 0)))
+
+    def look(self, view):
+        """Look at the scene another way, see front_view and perspective_view."""
+        self.region.data = self.rv3d = view
 
     @staticmethod
     def event(kind, value, xy, ctrl=False, shift=False, alt=False):

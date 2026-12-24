@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A model with retopo all the way round, seen in an orthographic front view: the tools work on
-what faces you, and leave what is behind alone."""
+"""A model with retopo all the way round: the tools work on what faces you, and leave what is
+behind alone."""
+import math
 import unittest
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -137,3 +139,183 @@ class FarSideTest(unittest.TestCase):
         self.assertLess(self.depth(moved.co), 0.0)
         for have, want in zip(self.on_screen(moved.co), target):
             self.assertAlmostEqual(have, want, 0)
+
+
+class ThinPartTest(unittest.TestCase):
+    """On a thin part the back is nearer than a flat face may dip under a curved surface."""
+
+    VIEWS = {"front": scenes.front_view(), "above": scenes.perspective_view((0.5, -4.0, 1.5)),
+             "side": scenes.perspective_view((-3.0, -3.0, 0.3))}
+    session = None
+
+    def tearDown(self):
+        if self.session is not None:
+            self.session.stop()
+        scenes.mode("OBJECT")
+
+    def new_scene(self):
+        self.tearDown()
+        scenes.reset()
+
+    def start(self, reference, retopo):
+        bpy.context.scene.om3d_topo.reference = reference
+        conform.tag(scenes.activate(retopo), reference)
+        self.session = scenes.Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.assertEqual(self.session.obj, retopo)
+
+    @staticmethod
+    def sheets(name, *sheets, columns=4, leaf=False):
+        """Upright sheets, 1.6 m wide and 6 quads of 40 cm high. Each is (y, 1 or -1): a -1 faces the
+        viewer. As a leaf they are curved, and meet in a sharp rim on both sides."""
+        verts, faces = [], []
+        for y, way in sheets:
+            n, row = len(verts), columns + 1
+            for j in range(7):
+                for x in (2 * i / columns - 1 for i in range(row)):
+                    verts.append((0.8 * x, y * (1 - x * x) if leaf else y, 0.4 * j - 1.2))
+            quads = [(n + row * j + i, n + row * j + i + 1, n + row * (j + 1) + i + 1, n + row * (j + 1) + i)
+                     for j in range(6) for i in range(columns)]
+            faces += quads if way < 0 else [q[::-1] for q in quads]
+        return scenes.mesh(name, verts, faces)
+
+    def panel(self, thick):
+        """A bit larger than the sheets: from above or the side you can see the back along its rim."""
+        x, y, z = 1.0, thick / 2, 1.4
+        verts = [(a * x, b * y, c * z) for b in (-1, 1) for c in (-1, 1) for a in (-1, 1)]
+        return scenes.mesh("Panel", verts, [(0, 1, 3, 2), (5, 4, 6, 7), (4, 0, 2, 6), (1, 5, 7, 3), (2, 3, 7, 6),
+                                            (4, 5, 1, 0)])
+
+    def hovered(self):
+        """What the mouse finds on a walk over the part: {kind: [where the first vert of it is]}."""
+        found = {"vert": [], "edge": [], "face": [], "loop": [], "border": []}
+        for x in range(-150, 151, 19):
+            for y in range(-230, 231, 23):
+                self.session.move((x, y))
+                found["vert"].append(self.session.hover_vert)
+                found["edge"].append(self.session.hover_edge)
+                found["face"].append(self.session.hover_face)
+                self.session.move((x, y), ctrl=True)
+                found["loop"].append(self.session.hover_ring and self.session.hover_ring[0][0])
+                self.session.move((x, y), alt=True)
+                found["border"].append(self.session.ext_edge)
+        return {kind: [(what if kind == "vert" else what.verts[0]).co.copy() for what in items if what is not None]
+                for kind, items in found.items()}
+
+    def test_the_mouse_takes_the_side_you_see(self):
+        for thick in (0.08, 0.03):
+            for order in ((-1, 1), (1, -1)):  # made first or last, that must not matter
+                self.new_scene()
+                self.start(self.panel(thick), self.sheets("Retopo", *((way * thick / 2, way) for way in order)))
+                for name, view in self.VIEWS.items():
+                    self.session.look(view)
+                    for kind, spots in self.hovered().items():
+                        self.assertTrue(spots, (kind, name))
+                        behind = sum(co.y > 0 for co in spots)
+                        self.assertEqual(behind, 0, f"{kind}, {name}, {thick} m: {behind} of {len(spots)}")
+
+    def test_with_the_back_done_you_can_still_draw_the_front(self):
+        self.new_scene()
+        self.start(self.panel(0.08), self.sheets("Retopo", (0.04, 1)))
+        for name, view in self.VIEWS.items():
+            self.session.look(view)
+            self.assertEqual({kind: len(found) for kind, found in self.hovered().items()},
+                             {"vert": 0, "edge": 0, "face": 0, "loop": 0, "border": 0}, name)
+        before = len(self.session.bm.verts)
+        for xy in ((-60, -100), (40, -20), (10, 90)):
+            self.session.click(xy)
+        self.assertEqual(len(self.session.bm.verts), before + 3)
+
+    def test_a_side_that_is_done_up_to_a_sharp_rim(self):
+        """You can see its verts on the rim from the other side too."""
+        for way in (-1, 1):
+            self.new_scene()
+            self.start(self.sheets("Leaf", (-0.06, -1), (0.06, 1), columns=64, leaf=True),
+                       self.sheets("Retopo", (way * 0.06, way), leaf=True))
+            count = len(self.hovered()["face"])
+            self.assertTrue(count > 50 if way < 0 else count == 0, (way, count))
+
+    def test_a_very_coarse_mesh(self):
+        """A ball of 6 triangles. The surface is far in front of them, and seen from the side it even is
+        in front of a corner."""
+        self.new_scene()
+        ring = [(math.cos(a), math.sin(a), 0) for a in (0, 2 * math.pi / 3, 4 * math.pi / 3)]
+        self.start(scenes.sphere("High", sub=5),
+                   scenes.mesh("Retopo", [*ring, (0, 0, 1), (0, 0, -1)],
+                               [(0, 1, 3), (1, 2, 3), (2, 0, 3), (1, 0, 4), (2, 1, 4), (0, 2, 4)]))
+        self.session.settings.fill_radius = 1500
+        for turn in range(12):
+            eye = Vector((4 * math.cos(turn / 2), 4 * math.sin(turn / 2), 1.5))
+            self.session.look(scenes.perspective_view(eye))
+            for f in self.session.bm.faces:
+                f.normal_update()
+                middle = f.calc_center_median()
+                if (eye - middle).angle(f.normal) < math.radians(60):
+                    self.session.mouse = self.session._screen(middle)
+                    self.session._project_all()
+                    self.assertEqual(self.session._pick_visible_face(self.session.proj), f, turn)
+
+    def test_a_reference_with_some_faces_inside_out(self):
+        """Common in CAD data. It makes no difference for what you can grab."""
+        found = []
+        for inside_out in (False, True):
+            self.new_scene()
+            reference = scenes.sphere("High", sub=5)
+            if inside_out:
+                bm = bmesh.new()
+                bm.from_mesh(reference.data)
+                bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if f.index % 2])
+                bm.to_mesh(reference.data)
+                bm.free()
+            self.start(reference, scenes.uv_sphere("Retopo", 10))
+            found.append(self.hovered())
+        self.assertGreater(len(found[0]["face"]), 50)
+        self.assertEqual(*found)
+
+    def test_a_mesh_that_lies_a_bit_under_the_surface(self):
+        """Made by hand or by another tool. Its verts are out of reach, its edges and faces aren't."""
+        self.new_scene()
+        reference, retopo = scenes.sphere("High", sub=5), scenes.uv_sphere("Retopo", 10)
+        retopo.scale = (0.94, 0.94, 0.94)
+        bpy.context.view_layer.update()
+        self.start(reference, retopo)
+        found = self.hovered()
+        self.assertGreater(len(found["edge"]), 150)
+        self.assertGreater(len(found["face"]), 30)
+
+    def test_of_two_layers_that_face_you_the_front_one_is_taken(self):
+        """A jacket over a shirt."""
+        for order in ((-0.02, 0.02), (0.02, -0.02)):
+            self.new_scene()
+            layers = [(y, -1) for y in order]
+            self.start(self.sheets("Clothes", *layers), self.sheets("Retopo", *layers))
+            self.session.look(self.VIEWS["front"])
+            found = self.hovered()
+            for kind in ("edge", "face"):
+                self.assertTrue(found[kind])
+                self.assertEqual(sum(co.y > 0 for co in found[kind]), 0, kind)
+
+    def test_a_wall_thinner_than_the_faces_dip(self):
+        """A tube with a wall of 6 mm. The retopo has 16 sides, so its flat faces cut the corner by 17 mm:
+        from inside the tube you see the ones for the outside as well, right behind the others."""
+        def tube(name, sides, rows):
+            verts, faces = [], []
+            for r, way in ((0.9, -1), (0.894, 1)):
+                n = len(verts)
+                turn = 2 * math.pi / sides
+                verts += [(r * math.cos(turn * i), r * math.sin(turn * i), 2.4 * j / rows - 1.2)
+                          for j in range(rows + 1) for i in range(sides)]
+                for j in range(n, n + rows * sides, sides):
+                    quads = [(j + i, j + (i + 1) % sides, j + sides + (i + 1) % sides, j + sides + i)
+                             for i in range(sides)]
+                    faces += quads if way < 0 else [q[::-1] for q in quads]
+            return scenes.mesh(name, verts, faces)
+        self.new_scene()
+        self.start(tube("Tube", 128, 1), tube("Retopo", 16, 8))
+        self.session.settings.fill_radius = 500  # so all of a face is in reach
+        for view, outside in ((self.VIEWS["side"], True), (scenes.perspective_view((0, 0, 0), (0, -1, 0)), False)):
+            self.session.look(view)
+            found = self.hovered()
+            for kind in ("edge", "face"):
+                self.assertGreater(len(found[kind]), 10)
+                self.assertEqual({co.xy.length > 0.897 for co in found[kind]}, {outside}, kind)

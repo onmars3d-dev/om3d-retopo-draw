@@ -118,7 +118,7 @@ def edges_near(proj, mouse, radius, open_only=False):
 
 def faces_under(proj, mouse):
     """The faces whose projected outline contains the mouse. All their verts have to be projected."""
-    for f in {f for v in proj for f in v.link_faces}:
+    for f in dict.fromkeys(f for v in proj for f in v.link_faces):
         poly = [proj.get(v) for v in f.verts]
         if None not in poly and point_in_poly(mouse, poly):
             yield f

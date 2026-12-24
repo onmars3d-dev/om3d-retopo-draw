@@ -346,11 +346,11 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _screen(self, world):
         return view3d_utils.location_3d_to_region_2d(self.region, self.rv3d, world)
 
-    def _visible(self, world, co2d, slack=None):
+    def _visible(self, world, co2d, slack=None, corners=()):
         origin, _ = self._view_ray(co2d)
         if slack is None and not self.rv3d.is_perspective:
             slack = 0.005 * self.rv3d.view_distance  # the origin is out at the clip end, so go by the zoom
-        return self.surface.visible(world, origin, slack)
+        return self.surface.visible(world, origin, slack, corners)
 
     def _project_all(self):
         """Screen position of every vert in view. Kept until the mesh, the object or the view

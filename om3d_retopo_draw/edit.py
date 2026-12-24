@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Edge / face picking and dragging, edge delete, and keeping verts on the surface."""
 import bmesh
+from mathutils import Vector
+from mathutils.geometry import intersect_line_plane, normal
 
 from . import core
 from . import draw
+
+SAME_SPOT = 2.0  # px: verts or edges this close together on screen lie over each other
 
 
 class TopoEditMixin:
@@ -28,24 +32,52 @@ class TopoEditMixin:
         """Nearest edge with both ends visible. Returns (edge, t)."""
         sees = self._sees()
         near = self._near(self.settings.fill_radius)
-        for _d, t, e in core.edges_near(near, self.mouse, radius, open_only):
-            if sees(e.verts[0]) and sees(e.verts[1]):
-                return e, t
-        return None, 0.5
+        return self._front_edge(core.edges_near(near, self.mouse, radius, open_only),
+                                lambda e: sees(e.verts[0]) and sees(e.verts[1]))
 
-    def _point_visible(self, world, slack):
-        """Is a point on an edge/face visible? Flat edges and faces dip under a curved
-        surface, so the surface along the view ray may sit up to `slack` in front of it."""
-        sc = self._screen(world)
-        return sc is not None and self._visible(world, sc, slack)
+    def _front_edge(self, hits, visible):
+        """(edge, t) of the visible edge nearest to the mouse. Where another one lies over it on screen,
+        the one nearest to the eye."""
+        def spot(hit, place):
+            """The spot on the edge that is nearest to the mouse."""
+            _d, t, e = hit
+            return place(e.verts[0]).lerp(place(e.verts[1]), t)
+
+        nearest = next((h for h in hits if visible(h[2])), None)
+        if nearest is None:
+            return None, 0.5
+        here, ends = spot(nearest, self.proj.get), set(nearest[2].verts)
+        over = [h for h in hits if (spot(h, self.proj.get) - here).length <= SAME_SPOT
+                and not ends & set(h[2].verts) and visible(h[2])]
+        _d, t, e = min([nearest, *over], key=lambda h: self._depth(spot(h, self._to_world)))
+        return e, t
+
+    def _middle_visible(self, elem):
+        """Is an edge or face visible? Between its verts it is flat, so it dips under a curved surface:
+        that may be in front of its middle, up to half the length of its longest edge."""
+        pts = [self._to_world(v) for v in elem.verts]
+        middle = sum(pts, Vector()) / len(pts)
+        on_screen = self._screen(middle)
+        slack = 0.5 * max((a - b).length for a, b in zip(pts, pts[1:] + pts[:1]))
+        return on_screen is not None and self._visible(middle, on_screen, slack, pts)
+
+    def _depth(self, world):
+        """How far a point under the mouse is from the eye."""
+        origin, direction = self._view_ray(self.mouse)
+        return (world - origin).dot(direction)
+
+    def _face_depth(self, f):
+        """How far a face under the mouse is from the eye, there where the mouse is."""
+        pts = [self._to_world(v) for v in f.verts]
+        middle = sum(pts, Vector()) / len(pts)
+        origin, direction = self._view_ray(self.mouse)
+        there = intersect_line_plane(origin, origin + direction, middle, normal(pts))
+        return self._depth(middle if there is None else there)
 
     def _pick_visible_face(self, near):
-        mw = self.obj.matrix_world
-        for f in core.faces_under(near, self.mouse):
-            slack = max(((mw @ e.verts[0].co) - (mw @ e.verts[1].co)).length for e in f.edges) * 0.5
-            if self._point_visible(mw @ f.calc_center_median(), slack):
-                return f
-        return None
+        """The visible face under the mouse that is nearest to the eye."""
+        faces = sorted(core.faces_under(near, self.mouse), key=self._face_depth)
+        return next((f for f in faces if self._middle_visible(f)), None)
 
     def _pick_any(self):
         """Visible vert under the mouse, else edge, else face. Returns (vert, edge, face)."""
@@ -53,14 +85,14 @@ class TopoEditMixin:
         mouse, sees = self.mouse, self._sees()
         near = self._near(s.pick_radius)
         v = next((v for v in sorted(near, key=lambda v: (near[v] - mouse).length) if sees(v)), None)
+        if v is not None:  # where another one lies over it on screen, the one nearest to the eye
+            v = min((u for u in near if (near[u] - near[v]).length <= SAME_SPOT and sees(u)),
+                    key=lambda u: self._depth(self._to_world(u)))
         wide = self._near(s.fill_radius)
-        for _d, t, e in core.edges_near(wide, mouse, s.pick_radius):
-            a, b = self._to_world(e.verts[0]), self._to_world(e.verts[1])
-            if self._point_visible((a + b) * 0.5, (a - b).length * 0.5):
-                # the middle half of a short edge still grabs the edge, not its end vert
-                if v is None or 0.25 <= t <= 0.75:
-                    return None, e, None
-                break
+        e, t = self._front_edge(core.edges_near(wide, mouse, s.pick_radius), self._middle_visible)
+        # the middle half of a short edge still grabs the edge, not its end vert
+        if e is not None and (v is None or 0.25 <= t <= 0.75):
+            return None, e, None
         if v is not None:
             return v, None, None
         return None, None, self._pick_visible_face(wide)

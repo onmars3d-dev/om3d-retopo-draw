@@ -79,9 +79,10 @@ class Surface:
         loc, _n, _i, _d = self.bvh.ray_cast(o, d)
         return None if loc is None else self.mw @ loc
 
-    def visible(self, world, eye, slack=None):
+    def visible(self, world, eye, slack=None, corners=()):
         """True when nothing on the surface sits between `eye` and `world`. The surface may be up
-        to `slack` in front of the point: half a percent of the distance when left out."""
+        to `slack` in front of the point: half a percent of the distance when left out.
+        For the middle of an edge or face, give its `corners`: see _under_a_layer."""
         dist = (world - eye).length
         if dist < 1e-9:
             return True
@@ -93,7 +94,24 @@ class Surface:
         if start >= dist_local:
             return True
         d = _ray_direction(to_eye)
-        return self.bvh.ray_cast(o + d * start, d, dist_local - start)[0] is None
+        if self.bvh.ray_cast(o + d * start, d, dist_local - start)[0] is not None:
+            return False
+        return not (corners and self._under_a_layer(o, d, start, [self.inv @ c for c in corners]))
+
+    def _under_a_layer(self, middle, to_eye, slack, corners):
+        """The surface may be in front of the middle of an edge or face, because that is flat and dips under
+        a curved surface. But when that slack is more than a part is thick, it could just as well be on the
+        back of it. Then the surface at its corners is under the front too, and here half of them is
+        enough. The same goes for a shirt under a jacket. All points are local."""
+        tiny = self.conform_eps
+        _loc, out, _i, _d = self.bvh.ray_cast(middle + to_eye * tiny, to_eye, slack)
+        if out is None:
+            return False  # nothing in front of it
+        if out.dot(to_eye) < 0.0:
+            out = -out  # a reference can have faces that are inside out
+        places = [self.bvh.find_nearest(c)[0] for c in corners]
+        under = [p for p in places if self.bvh.ray_cast(p + out * tiny, out, slack)[0] is not None]
+        return len(under) * 2 >= len(places)
 
     # ------------------------------------------------------------ the mirror plane
     def plane_coord(self, world, axis):
