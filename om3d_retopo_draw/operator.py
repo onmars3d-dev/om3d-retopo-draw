@@ -86,6 +86,13 @@ def shutdown_session():
         pass
 
 
+def old_version():
+    """The module of version 0.8.4 or older, if that is switched on. It has another extension id, so
+    Blender keeps it next to this one, and its settings and operators have the same names. Only
+    one of the two can be on: see _take_over in __init__.py."""
+    return next((m for m in bpy.context.preferences.addons.keys() if m.split(".")[-1] == "om3d_topo_draw"), None)
+
+
 def _is_prop(obj):
     """A mesh with faces that was never a retopo mesh. Not when it is in Edit Mode: starting
     from there says it is the one to draw on."""
@@ -103,6 +110,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     # ------------------------------------------------------------ setup
     def invoke(self, context, event):
+        if old_version() is not None:
+            self.report({"WARNING"}, "Turn off the old version of Retopo Draw first")
+            return {"CANCELLED"}
         wm = context.window_manager
         if wm.om3d_topo_running:
             # Button clicked again: ask the running session to exit.

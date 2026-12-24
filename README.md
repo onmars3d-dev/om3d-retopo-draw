@@ -15,6 +15,8 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 2. In Blender go to Edit > Preferences > Get Extensions, open the menu at the top right and choose Install from Disk.
 3. Pick the zip. The panel shows up in the 3D Viewport sidebar (N) under the OM3D tab.
 
+If you have version 0.8.4 or older, turn it off or uninstall it first. Blender sees it as a different add-on and keeps both, but only one of them can be on. If you forget, the OM3D tab shows a button that turns the old one off. The Reference and settings saved in your files carry over.
+
 ## Quick start
 
 1. In the OM3D tab, set Reference to your high-poly mesh.

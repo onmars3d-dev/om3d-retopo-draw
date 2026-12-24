@@ -3,7 +3,7 @@ import os
 
 import bpy
 
-from .operator import OM3D_OT_retopo_draw, OM3D_OT_clear_dots, ext_key_name
+from .operator import OM3D_OT_retopo_draw, OM3D_OT_clear_dots, ext_key_name, old_version
 from . import mods
 from . import conform
 from . import overlay
@@ -152,11 +152,60 @@ def draw_settings(layout, s):
     box.prop(s, "relax_border")
 
 
+def _ready():
+    """No while the old version is on, nor after it went and took the shared names along."""
+    return old_version() is None and hasattr(bpy.types.Scene, "om3d_topo")
+
+
+class OM3D_OT_retopo_turn_off_old(bpy.types.Operator):
+    """Turn off the old version of Retopo Draw, so this one can start. Your files keep their settings"""
+    bl_idname = "om3d.retopo_turn_off_old"
+    bl_label = "Turn Off the Old Version"
+
+    @classmethod
+    def poll(cls, context):
+        if getattr(context.window_manager, "om3d_topo_running", False):
+            cls.poll_message_set("Exit Retopo Draw first")
+            return False
+        return old_version() is not None
+
+    def execute(self, context):
+        bpy.ops.preferences.addon_disable(module=old_version())
+        _take_over()
+        self.report({"INFO"}, "The old version is off. You can uninstall it in the Preferences")
+        return {"FINISHED"}
+
+
+class OM3D_PT_retopo_old_version(bpy.types.Panel):
+    """Takes the place of the panel below while the old version is on"""
+    bl_label = "Retopo Draw"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "OM3D"
+    bl_options = {"HIDE_HEADER"}  # Blender puts these first, so it's above the old version's panel
+
+    @classmethod
+    def poll(cls, context):
+        return not _ready()
+
+    def draw(self, context):
+        if not bpy.app.timers.is_registered(_take_over):
+            bpy.app.timers.register(_take_over, persistent=True)
+        if old_version() is not None:
+            col = self.layout.column()
+            col.label(text="The old Retopo Draw is still on", icon="INFO")
+            col.operator(OM3D_OT_retopo_turn_off_old.bl_idname, text=f"Turn It Off and Use {VERSION}")
+
+
 class OM3D_PT_retopo_draw(bpy.types.Panel):
     bl_label = "Retopo Draw"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "OM3D"
+
+    @classmethod
+    def poll(cls, context):
+        return _ready()
 
     def draw_header_preset(self, context):
         self.layout.label(text=f"v{VERSION}")
@@ -257,7 +306,7 @@ def _on_load_post(_dummy=None, _other=None):
     overlay.reset_state()
 
 
-def register():
+def _start():
     for c in classes:
         bpy.utils.register_class(c)
     bpy.types.Scene.om3d_topo = bpy.props.PointerProperty(type=OM3D_RetopoSettings)
@@ -268,10 +317,11 @@ def register():
         bpy.app.handlers.load_post.append(_on_load_post)
 
 
-def unregister():
+def _stop():
     from . import operator
-    if _on_load_post in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(_on_load_post)
+    if _on_load_post not in bpy.app.handlers.load_post:
+        return  # not started
+    bpy.app.handlers.load_post.remove(_on_load_post)
     operator.shutdown_session()  # a session still running: draw handlers, status bar, flag
     try:
         mods.unlock_all()
@@ -279,7 +329,37 @@ def unregister():
         pass  # no file data available (Blender is shutting down)
     conform.unregister()
     overlay.unregister()
-    del bpy.types.WindowManager.om3d_topo_running
-    del bpy.types.Scene.om3d_topo
+    # switched on after this one, the old version has taken over the names they share
+    if _ready():
+        del bpy.types.WindowManager.om3d_topo_running
+        del bpy.types.Scene.om3d_topo
     for c in reversed(classes):
-        bpy.utils.unregister_class(c)
+        if c.is_registered:
+            bpy.utils.unregister_class(c)
+
+
+def _take_over():
+    """Timer: start once the old version is off, whichever way that happens."""
+    if _ready():
+        return None
+    _stop()
+    if old_version() is not None:
+        return 0.5
+    _start()
+
+
+def register():
+    bpy.utils.register_class(OM3D_OT_retopo_turn_off_old)
+    bpy.utils.register_class(OM3D_PT_retopo_old_version)
+    if old_version() is None:
+        _start()
+    else:
+        bpy.app.timers.register(_take_over, persistent=True)
+
+
+def unregister():
+    if bpy.app.timers.is_registered(_take_over):
+        bpy.app.timers.unregister(_take_over)
+    _stop()
+    bpy.utils.unregister_class(OM3D_PT_retopo_old_version)
+    bpy.utils.unregister_class(OM3D_OT_retopo_turn_off_old)

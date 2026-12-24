@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Upgrading from 0.8.4 or older: turn that version off or uninstall it first. Blender sees it as a different add-on and keeps both. While the old one is on, this version waits and shows a button at the top of the OM3D tab that turns it off. Before, turning the old one off broke the new one until you restarted Blender. The Reference and settings saved in your files carry over.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
 - Live Conform no longer prints an error for every change when a script or another tool opens a file and goes on working in it.
 - Lock Reference keeps track of the high poly when you rename it. Before, a renamed one stayed unselectable after you picked another reference. If you had made the high poly unselectable yourself, it now stays that way. In a file from an earlier version, click Lock Reference off and on once, or its high poly stays unselectable when you pick another one.
