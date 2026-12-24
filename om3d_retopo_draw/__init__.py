@@ -86,15 +86,15 @@ class OM3D_RetopoSettings(bpy.types.PropertyGroup):
         name="Relax Border", default=False,
         description="Let relax slide border verts along the border (off pins them)")
     mirror: bpy.props.BoolProperty(
-        name="Mirror", default=False, update=mods.on_setting_changed,
+        name="Mirror", default=False, update=mods.on_mirror_changed,
         description="Add a Mirror modifier (mirrored across the reference's origin). "
                     "Verts on the center line stay on it and can't cross over")
     mirror_axis: bpy.props.EnumProperty(
-        name="Mirror Axis", default="X", update=mods.on_setting_changed,
+        name="Mirror Axis", default="X", update=mods.on_axis_changed,
         items=[("X", "X", "Mirror across X"), ("Y", "Y", "Mirror across Y"), ("Z", "Z", "Mirror across Z")])
     surface_offset: bpy.props.FloatProperty(
         name="Surface Offset", default=0.0, min=0.0, soft_max=0.1, precision=4, step=0.1,
-        subtype="DISTANCE", update=mods.on_setting_changed,
+        subtype="DISTANCE", update=mods.on_offset_changed,
         description="Push the retopo mesh off the reference surface (a Shrinkwrap modifier "
                     "with an offset; apply it when you're done)")
     live_conform: bpy.props.BoolProperty(

@@ -29,6 +29,12 @@ def _move_to(obj, mod, index):
         pass
 
 
+def mirror_axis(obj):
+    """The axis (0, 1 or 2) the mesh is mirrored on: the first one its Mirror has on. None without one."""
+    m = obj.modifiers.get(MIRROR)
+    return next((i for i, on in enumerate(m.use_axis) if on), None) if m is not None else None
+
+
 def point_to(obj, ref):
     """Let the Mirror and the Offset that the mesh has work with this reference."""
     m, o = obj.modifiers.get(MIRROR), obj.modifiers.get(OFFSET)
@@ -38,50 +44,93 @@ def point_to(obj, ref):
         o.target = ref
 
 
-def sync(context, obj=None):
-    """Make the retopo object's modifier stack match the Retopo Draw settings."""
+# ---------------------------------------------------------------- the panel and the mesh
+_state = {"reading": False}  # the panel is being set to what a mesh has
+
+
+def set_panel(s, obj):
+    """Set the panel to the Mirror and the Offset of this mesh."""
+    axis, o = mirror_axis(obj), obj.modifiers.get(OFFSET)
+    offset = o.offset if o is not None else 0.0
+    _state["reading"] = True  # else every line below would go straight to the mesh, the next ones still unset
+    try:
+        s.mirror = axis is not None
+        if axis is not None:
+            s.mirror_axis = "XYZ"[axis]
+        s.surface_offset = offset
+    finally:
+        _state["reading"] = False
+
+
+def sync(context, obj):
+    """Give a new retopo mesh the Mirror and the Offset that the panel asks for."""
     s = context.scene.om3d_topo
-    obj = obj or retopo_object(context)
-    if obj is None:
-        return
     ref = ties.reference_of(obj, s)
+    _write_mirror(obj, s, ref)
+    _write_offset(obj, s, ref)
 
+
+def _write_mirror(obj, s, ref):
     m = obj.modifiers.get(MIRROR)
-    if s.mirror and ref is not None:
-        if m is None:
-            m = obj.modifiers.new(MIRROR, "MIRROR")
-        m.use_axis = [s.mirror_axis == a for a in "XYZ"]
-        m.use_bisect_axis = (False, False, False)
-        m.use_clip = True
-        m.use_mirror_merge = True
-        m.show_in_editmode = True
-        m.show_on_cage = False
-        _move_to(obj, m, 0)
-    elif m is not None:
-        obj.modifiers.remove(m)
-
-    o = obj.modifiers.get(OFFSET)
-    if s.surface_offset > 0.0 and ref is not None:
-        if o is None:
-            o = obj.modifiers.new(OFFSET, "SHRINKWRAP")
-        o.wrap_method = "NEAREST_SURFACEPOINT"
-        o.wrap_mode = "ABOVE_SURFACE"
-        o.offset = s.surface_offset
-        o.show_in_editmode = True
-        o.show_on_cage = False
-        _move_to(obj, o, len(obj.modifiers) - 1)  # after the mirror
-    elif o is not None:
-        obj.modifiers.remove(o)
+    if not s.mirror:
+        if m is not None:
+            obj.modifiers.remove(m)
+        return
+    if m is None:
+        if ref is None:
+            return
+        m = obj.modifiers.new(MIRROR, "MIRROR")
+    m.use_axis = [s.mirror_axis == a for a in "XYZ"]
+    m.use_bisect_axis = (False, False, False)
+    m.use_clip = True
+    m.use_mirror_merge = True
+    m.show_in_editmode = True
+    m.show_on_cage = False
+    _move_to(obj, m, 0)
     if ref is not None:
         point_to(obj, ref)
 
 
-def on_setting_changed(self, context):
-    try:
-        sync(context)
-    except Exception:
-        import traceback
-        traceback.print_exc()
+def _write_offset(obj, s, ref):
+    o = obj.modifiers.get(OFFSET)
+    if s.surface_offset <= 0.0:
+        if o is not None:
+            obj.modifiers.remove(o)
+        return
+    if o is None:
+        if ref is None:
+            return
+        o = obj.modifiers.new(OFFSET, "SHRINKWRAP")
+    o.wrap_method = "NEAREST_SURFACEPOINT"
+    o.wrap_mode = "ABOVE_SURFACE"
+    o.offset = s.surface_offset
+    o.show_in_editmode = True
+    o.show_on_cage = False
+    _move_to(obj, o, len(obj.modifiers) - 1)  # after the mirror
+    if ref is not None:
+        point_to(obj, ref)
+
+
+def _write(context, how):
+    """A setting was changed by hand: change that one thing on the active retopo mesh. The rest of the
+    panel may be set up for another mesh."""
+    obj = retopo_object(context)
+    if obj is not None and not _state["reading"]:
+        s = context.scene.om3d_topo
+        how(obj, s, ties.reference_of(obj, s))
+
+
+def on_mirror_changed(self, context):
+    _write(context, _write_mirror)
+
+
+def on_axis_changed(self, context):
+    if self.mirror:
+        _write(context, _write_mirror)
+
+
+def on_offset_changed(self, context):
+    _write(context, _write_offset)
 
 
 def on_reference_changed(self, context):
@@ -90,7 +139,7 @@ def on_reference_changed(self, context):
     sync_ref_lock(self.id_data)
     obj = retopo_object(context)
     if self.reference is not None and obj is not None and REF_KEY not in obj:
-        on_setting_changed(self, context)
+        point_to(obj, self.reference)
 
 
 # ---------------------------------------------------------------- Lock Reference

@@ -166,10 +166,15 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
         self.uids = context.scene.session_uid, self.obj.session_uid  # they stay the same through undo
+        drawn_before = self.obj.get(RETOPO_TAG)
         ties.tag(self.obj, ref)
         mods.sync_ref_lock(context.scene)
         try:
-            mods.sync(context, self.obj)
+            if drawn_before:  # Mirror and Surface Offset: the panel goes by the mesh
+                mods.set_panel(settings, self.obj)
+                mods.point_to(self.obj, ref)
+            else:             # and a new mesh goes by the panel
+                mods.sync(context, self.obj)
         except Exception:
             import traceback
             traceback.print_exc()

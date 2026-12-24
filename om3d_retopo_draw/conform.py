@@ -65,10 +65,6 @@ def _key(co):
     return (round(co.x, 5), round(co.y, 5), round(co.z, 5))
 
 
-def _axis(s):
-    return {"X": 0, "Y": 1, "Z": 2}[s.mirror_axis] if s.mirror else None
-
-
 def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     """Snap the given BMVerts of obj (in Edit Mode) onto the reference. Returns the count moved."""
     s = s or _settings(context)
@@ -76,7 +72,7 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     sf = surface.get(context, ref) if ref is not None else None
     if sf is None:
         return 0
-    axis = _axis(s)
+    axis = mods.mirror_axis(obj)
     mw = obj.matrix_world.copy()
     inv = mw.inverted_safe()
     exempt = _state["baseline"].get(obj.name, set()) if respect_baseline else set()
