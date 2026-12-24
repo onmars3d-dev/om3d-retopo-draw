@@ -28,6 +28,7 @@ SNAP_PROP = "om3d_snap_saved"  # scene: the user's own snapping settings while w
 
 _state = {
     "baseline": {},      # object name -> rounded coords of verts that were already off the surface
+    "baseline_ref": {},  # object name -> session_uid of the reference with that surface
     "edit_obj": None,    # name of the object in Edit Mode at the last update
     "snap_saved": {},    # scene uid -> the user's own snapping settings there, restored when conform lets go
     "busy": False,
@@ -106,7 +107,8 @@ def _make_baseline(context, obj, s):
         bm = bmesh.from_edit_mesh(obj.data)
     except Exception:
         return
-    sf = surface.get(context, reference_of(obj, s))
+    ref = reference_of(obj, s)
+    sf = surface.get(context, ref)
     if sf is None:
         return
     mw = obj.matrix_world.copy()
@@ -115,7 +117,15 @@ def _make_baseline(context, obj, s):
         loc, d = sf.nearest(mw @ v.co)
         if loc is None or d > sf.conform_eps:
             base.add(_key(v.co))
-    _state["baseline"][obj.name] = base
+    _state["baseline"][obj.name], _state["baseline_ref"][obj.name] = base, ref.session_uid
+
+
+def _check_baseline(context, obj, s):
+    """Make the baseline when there is none, or when the mesh goes by another reference by now: all its
+    verts are off that surface, and without this they would be thrown onto it."""
+    if (obj.name not in _state["baseline"]
+            or _state["baseline_ref"].get(obj.name) != reference_of(obj, s).session_uid):
+        _make_baseline(context, obj, s)
 
 
 # ---------------------------------------------------------------- Blender snapping while dragging
@@ -197,6 +207,7 @@ def _pass():
         if (s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s)):
             return None
         _state["busy"] = True
+        _check_baseline(context, obj, s)
         bm = bmesh.from_edit_mesh(obj.data)
         if conform_verts(context, obj, bm.verts, s, respect_baseline=True):
             bmesh.update_edit_mesh(obj.data, loop_triangles=True, destructive=False)
@@ -236,8 +247,8 @@ def on_depsgraph(scene, depsgraph):
         if name != _state["edit_obj"]:
             _state["edit_obj"] = name
             _state["baseline"].pop(name, None)
-        if name not in _state["baseline"] and s is not None and s.live_conform and is_retopo(obj, s):
-            _make_baseline(context, obj, s)
+        if s is not None and s.live_conform and is_retopo(obj, s):
+            _check_baseline(context, obj, s)
         _apply_snapping(context.scene, _snap_wanted(context) and not _topo_running(context))
         if obj is None or s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s):
             return
@@ -260,7 +271,7 @@ def on_setting_changed(self, context):
 
 def reset_state():
     """A new file was loaded: nothing remembered about the old one applies any more."""
-    _state["baseline"] = {}
+    _state["baseline"], _state["baseline_ref"] = {}, {}
     _state["edit_obj"] = None
     _state["snap_saved"] = {}   # the new file's own stored copies (if any) are picked up later
     _state["busy"] = False

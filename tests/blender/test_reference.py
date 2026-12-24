@@ -93,17 +93,6 @@ class TwoReferencesTest(TwoReferencesCase):
         self.assertEqual(self.retopo.modifiers[mods.MIRROR].mirror_object, self.body)
         self.assertEqual(self.retopo.modifiers[mods.OFFSET].target, self.body)
 
-    def test_drawing_with_another_reference_moves_the_mesh_to_that_one(self):
-        self.s.mirror = True
-        self.s.surface_offset = 0.01
-        self.s.reference = self.boots
-        scenes.activate(self.retopo)
-        self.draw_on_active()
-        self.assertEqual(bpy.context.object, self.retopo)
-        self.assertEqual(conform.reference_of(self.retopo, self.s), self.boots)
-        self.assertEqual(self.retopo.modifiers[mods.MIRROR].mirror_object, self.boots)
-        self.assertEqual(self.retopo.modifiers[mods.OFFSET].target, self.boots)
-
     def test_picking_another_reference_changes_nothing_on_the_mesh(self):
         scenes.activate(self.body)
         self.s.mirror = True  # meant for the next mesh, this one is finished
@@ -147,6 +136,83 @@ class TwoReferencesTest(TwoReferencesCase):
         self.assertEqual(len(self.retopo.modifiers), 0)
         before, after = self.nudge((0.02, 0, 0.02))
         self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
+
+
+class DrawingOnTheOtherReferenceTest(TwoReferencesCase):
+    """The body's retopo mesh is still the active one, the boots are picked, and Retopo Draw starts."""
+
+    def setUp(self):
+        super().setUp()
+        self.s.mirror = True
+        self.s.surface_offset = 0.01
+        self.s.reference = self.boots
+
+    def all_of(self, obj):
+        """Everything about the mesh that must stay as it is."""
+        verts = [tuple(v.co) for v in obj.data.vertices]
+        stack = [(m.name, getattr(m, "mirror_object", None), getattr(m, "target", None)) for m in obj.modifiers]
+        return verts, stack, dict(obj.items())
+
+    def test_a_new_mesh_is_made_and_the_old_one_stays_as_it_is(self):
+        before = self.all_of(self.retopo)
+        for mode in ("OBJECT", "EDIT"):
+            scenes.activate(self.retopo)
+            scenes.mode(mode)
+            session = scenes.Session()
+            self.assertEqual(session.start(), {"RUNNING_MODAL"}, session.reports)
+            new = session.obj
+            self.assertEqual(new.name[:12], "Boots_retopo", mode)
+            self.assertEqual(session.reports, ["Body_retopo stays on Body. New mesh for Boots"])
+            session.stop()
+            bpy.context.view_layer.update()
+            conform._pass()
+            self.assertEqual(self.retopo.mode, "OBJECT")
+            self.assertEqual(self.all_of(self.retopo), before)
+            self.assertEqual(conform.reference_of(new, self.s), self.boots)
+            self.assertEqual(new.modifiers[mods.MIRROR].mirror_object, self.boots)
+            scenes.mode("OBJECT")
+
+    def test_going_back_to_the_body_goes_on_with_its_mesh(self):
+        self.draw_on_active()
+        self.s.reference = self.body
+        scenes.activate(self.retopo)
+        self.draw_on_active()
+        self.assertEqual(bpy.context.object, self.retopo)
+
+
+class LeftAloneTest(TwoReferencesCase):
+    """Live Conform leaves verts alone that were off the surface when editing began. When the mesh goes
+    by another reference all of a sudden, that means the surface of the new one."""
+
+    def change_while_editing(self, change):
+        self.edit()
+        before = [tuple(v.co) for v in bmesh.from_edit_mesh(self.retopo.data).verts]
+        change()
+        self.assertEqual(conform.reference_of(self.retopo, self.s), self.boots)
+        conform._pass()                    # even when Blender didn't report the change
+        bpy.context.view_layer.update()
+        conform._pass()
+        self.assertEqual([tuple(v.co) for v in bmesh.from_edit_mesh(self.retopo.data).verts], before)
+
+    def test_another_one_picked_in_the_panel(self):
+        del self.retopo[REF_KEY]  # drawn with an earlier version, so it goes by the panel
+        self.change_while_editing(lambda: setattr(self.s, "reference", self.boots))
+
+    def test_the_mesh_was_tied_to_another_one(self):
+        self.s.reference = self.boots
+        self.change_while_editing(lambda: conform.tag(self.retopo, self.boots))
+
+    def test_its_own_reference_was_deleted(self):
+        self.s.reference = self.boots
+        self.change_while_editing(lambda: bpy.data.objects.remove(self.body))
+
+    def test_the_first_vert_you_move_after_that_goes_to_the_new_one(self):
+        self.edit()
+        conform.tag(self.retopo, self.boots)
+        self.s.reference = self.boots
+        bpy.context.view_layer.update()
+        _before, after = self.nudge((0.02, 0, 0.02))
+        self.assertAlmostEqual((after - self.boots.location).length, 0.5, delta=0.01)
 
 
 class ReferenceByNameTest(TwoReferencesCase):

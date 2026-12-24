@@ -24,7 +24,7 @@ If you have version 0.8.4 or older, turn it off or uninstall it first. Blender s
 3. Click on the surface to drop dots, then hold Shift and click between four dots or verts to fill a quad.
 4. Press Esc, Enter or right-click to leave the mode.
 
-To carry on later, select the retopo mesh and click Retopo Draw again.
+To carry on later, select the retopo mesh and click Retopo Draw again. Reference has to show the high poly you drew it on. If you picked another one, you get a new mesh for that one, and the mesh you had selected stays as it is.
 
 If you already have a retopo you started by hand or in another tool, select it and go into Edit Mode before you click Retopo Draw. You only need to do that the first time. A mesh with faces that you haven't drawn on before is left alone in Object Mode, so you can't end up drawing into a prop that was still selected.
 
@@ -68,7 +68,7 @@ You don't have to stay in Retopo Draw. With Live Conform on, Blender's own tools
 
 You can hide the reference with H and verts still land on it. If you switch it off in the Outliner instead (its monitor icon, or its collection), Blender has no mesh to follow, so Live Conform waits until it's back on.
 
-Each retopo mesh remembers the reference it was drawn on, so a scene can hold several (a body and boots, say) and every mesh stays on its own. To move a mesh to another reference, set Reference and start Retopo Draw on that mesh again.
+Each retopo mesh remembers the reference it was drawn on, so a scene can hold several (a body and boots, say) and every mesh stays on its own, whichever one the panel shows.
 
 If you delete a high poly and import a new version of it, pick the new one as Reference. The retopo mesh goes by that one from then on, and Conform Selected brings its verts over.
 
