@@ -225,6 +225,12 @@ class OM3D_PT_retopo_draw(bpy.types.Panel):
         row.prop(s, "reference", text="")
         row.prop(s, "lock_reference", text="",
                  icon="RESTRICT_SELECT_ON" if s.lock_reference else "RESTRICT_SELECT_OFF")
+        follows = conform.follows_another(context)
+        if follows is not None:
+            split = col.split(factor=0.5, align=True)  # two texts: a long name can't cut off the words in front of it
+            split.label(text="This mesh follows")
+            split.label(text=follows.name)
+            col.operator(conform.OM3D_OT_move_to_reference.bl_idname)
 
         row = col.row()
         row.scale_y = 1.6
@@ -297,7 +303,7 @@ class OM3D_PT_retopo_options(bpy.types.Panel):
 
 
 classes = (OM3D_RetopoSettings, OM3D_OT_retopo_draw, OM3D_OT_clear_dots,
-           conform.OM3D_OT_conform_selected, conform.OM3D_OT_bridge_conform,
+           conform.OM3D_OT_conform_selected, conform.OM3D_OT_bridge_conform, conform.OM3D_OT_move_to_reference,
            OM3D_PT_retopo_draw, OM3D_PT_retopo_options)
 
 

@@ -35,6 +35,12 @@ def reference_of(obj, s):
     return own_reference(obj, s.id_data) or s.reference
 
 
+def other_reference(obj, ref, scene):
+    """The reference this mesh was drawn on, if that is another one than `ref` and still in the scene."""
+    own = own_reference(obj, scene) if obj is not None else None
+    return own if own != ref else None
+
+
 def is_retopo(obj, s):
     if obj is None or obj.type != "MESH" or s is None or not obj.get(RETOPO_TAG):
         return False

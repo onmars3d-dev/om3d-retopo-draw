@@ -299,6 +299,52 @@ def _tie(context, obj, ref):
         mods.point_to(obj, ref)
 
 
+def follows_another(context):
+    """The reference the active retopo mesh follows, when another one in the scene is picked in the panel."""
+    s, obj = _settings(context), mods.retopo_object(context)
+    if (obj is None or obj.library is not None or obj.data.library is not None
+            or s.reference is None or s.reference.name not in context.scene.objects):
+        return None
+    return ties.other_reference(obj, s.reference, context.scene)
+
+
+class OM3D_OT_move_to_reference(bpy.types.Operator):
+    """Move the active retopo mesh to this Reference. Verts go to the nearest point, Mirror and Offset go along"""
+    bl_idname = "om3d.move_to_reference"
+    bl_label = "Move to This Reference"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        if _topo_running(context):
+            cls.poll_message_set("Exit Retopo Draw first")
+            return False
+        return follows_another(context) is not None
+
+    def execute(self, context):
+        obj, old, ref = context.view_layer.objects.active, follows_another(context), _settings(context).reference
+        sf = surface.get(context, ref)
+        if sf is None:
+            self.report({"WARNING"}, surface.problem(context, ref))
+            return {"CANCELLED"}
+        if obj.mode != "OBJECT":
+            # In Edit Mode an undo step only holds the verts, and Ctrl+Z has to bring back all of it
+            bpy.ops.object.mode_set(mode="OBJECT")
+            bpy.ops.ed.undo_push(message="Object Mode")
+        axis, middle = mods.mirror_axis(obj), surface.mirror_merge_threshold(old)
+        to_old, mw = old.matrix_world.inverted_safe(), obj.matrix_world.copy()
+        inv = mw.inverted_safe()
+        for v in obj.data.vertices:
+            world = mw @ v.co
+            if axis is not None and abs((to_old @ world)[axis]) <= middle:
+                world = sf.to_plane(world, axis)  # from the old centre line to the new one
+            v.co = inv @ sf.snap_keep_seam(world, axis)
+        obj.data.update()
+        _tie(context, obj, ref)
+        self.report({"INFO"}, f"{obj.name} is on {ref.name} now")
+        return {"FINISHED"}
+
+
 class OM3D_OT_conform_selected(bpy.types.Operator):
     """Snap the selected verts, edges or faces onto the reference surface"""
     bl_idname = "om3d.conform_selected"

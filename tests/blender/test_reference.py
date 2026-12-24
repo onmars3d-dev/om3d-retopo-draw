@@ -180,6 +180,104 @@ class DrawingOnTheOtherReferenceTest(TwoReferencesCase):
         self.assertEqual(bpy.context.object, self.retopo)
 
 
+class MoveToReferenceTest(TwoReferencesCase):
+    """The button under Reference, for when a mesh really has to go to another high poly."""
+
+    def setUp(self):
+        super().setUp()
+        scenes.activate(self.retopo)
+        self.s.mirror = True
+        self.s.surface_offset = 0.01
+        self.retopo.data.vertices[0].co = (0, -1, 0)  # on the centre line
+        self.retopo.data.vertices[1].hide = True
+        self.s.reference = self.boots
+        self.before = self.state()
+
+    def state(self):
+        """What the mesh follows, what its Mirror and Offset go by, what the panel shows, and where
+        the verts are."""
+        self.look_up_again()
+        follows = (self.retopo[REF_KEY], self.retopo.modifiers[mods.MIRROR].mirror_object.name,
+                   self.retopo.modifiers[mods.OFFSET].target.name, self.s.reference.name)
+        return follows, [tuple(round(c, 4) for c in v.co) for v in self.retopo.data.vertices]
+
+    def from_boots(self):
+        """How far each vert is from the middle of the boots."""
+        return [round((v.co - Vector((3, 0, 0))).length, 2) for v in self.retopo.data.vertices]
+
+    def test_everything_goes_along(self):
+        self.assertEqual(bpy.ops.om3d.move_to_reference(), {"FINISHED"})
+        self.assertEqual(self.state()[0], ("Boots", "Boots", "Boots", "Boots"))
+        self.assertEqual(self.from_boots(), [0.5, 0.5, 0.5, 0.5])
+        self.assertAlmostEqual(self.retopo.data.vertices[0].co.x, 3.0, places=5)  # on the new centre line
+
+    def test_one_undo_takes_all_of_it_back(self):
+        for mode in ("OBJECT", "EDIT"):
+            self.look_up_again()
+            self.s.reference = bpy.data.objects["Body"]
+            bpy.ops.ed.undo_push(message="Body picked")
+            scenes.mode(mode)
+            self.s.reference = bpy.data.objects["Boots"]
+            bpy.ops.ed.undo_push(message="Boots picked")
+            bpy.ops.om3d.move_to_reference("EXEC_DEFAULT", True)
+            moved = self.state()
+            self.assertNotEqual(moved, self.before, mode)
+            bpy.ops.ed.undo()
+            self.assertEqual(self.state(), self.before, mode)
+            bpy.ops.ed.redo()
+            self.assertEqual(self.state(), moved, mode)
+            bpy.ops.ed.undo()
+
+    def test_live_conform_goes_on_with_the_new_one(self):
+        bpy.ops.om3d.move_to_reference()
+        _before, after = self.nudge((0.02, 0, 0.02))
+        self.assertAlmostEqual((after - Vector((3, 0, 0))).length, 0.5, delta=0.01)
+        scenes.mode("OBJECT")
+        self.assertEqual(self.from_boots(), [0.5, 0.5, 0.5, 0.5])
+
+    def test_a_reference_that_is_switched_off_changes_nothing(self):
+        self.boots.hide_viewport = True
+        scenes.mode("EDIT")
+        self.assertEqual(bpy.ops.om3d.move_to_reference(), {"CANCELLED"})  # with a message
+        self.assertEqual(self.retopo.mode, "EDIT")
+        scenes.mode("OBJECT")
+        self.assertEqual(self.state(), self.before)
+
+    def test_only_for_a_retopo_mesh_that_follows_another_one(self):
+        wm, possible = bpy.context.window_manager, bpy.ops.om3d.move_to_reference.poll
+        self.assertTrue(possible())
+        wm.om3d_topo_running = True
+        self.assertFalse(possible())
+        wm.om3d_topo_running = False
+        for ref in (self.body, self.retopo, None):
+            self.s.reference = ref
+            self.assertFalse(possible())
+        self.s.reference = self.boots
+        for active in (self.boots, self.body, scenes.mesh("Guide", [(0, 0, 0)])):
+            scenes.activate(active)
+            self.assertFalse(possible())
+        scenes.activate(self.retopo)
+        self.assertTrue(possible())
+        for gone in (self.boots, self.body):  # picked and deleted, or the mesh's own one
+            bpy.context.scene.collection.objects.unlink(gone)
+            self.assertFalse(possible())
+            self.s.reference = self.boots
+            bpy.context.scene.collection.objects.link(gone)
+        self.assertTrue(possible())
+
+    def test_not_for_a_mesh_linked_from_another_file(self):
+        bpy.ops.wm.save_as_mainfile(filepath=self.path)
+        s = scenes.reset()
+        scenes.sphere("Body")
+        s.reference = scenes.sphere("Boots", (3, 0, 0))
+        with bpy.data.libraries.load(self.path, link=True) as (_there, here):
+            here.objects = ["Body_retopo"]
+        bpy.context.scene.collection.objects.link(here.objects[0])
+        scenes.activate(here.objects[0])
+        self.assertEqual(conform.reference_of(here.objects[0], s).name, "Body")
+        self.assertFalse(bpy.ops.om3d.move_to_reference.poll())
+
+
 class LeftAloneTest(TwoReferencesCase):
     """Live Conform leaves verts alone that were off the surface when editing began. When the mesh goes
     by another reference all of a sudden, that means the surface of the new one."""

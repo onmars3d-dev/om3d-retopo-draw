@@ -8,6 +8,8 @@ import blf
 import bpy
 
 import om3d_retopo_draw as addon
+import scenes
+from om3d_retopo_draw import conform
 
 WIDTH = 226  # of a panel's content when the sidebar is 280 px wide, at UI scale 1
 
@@ -59,6 +61,10 @@ class Layout:
         # the name in front of a pointer field only gets about a quarter of the place
         self.parts.append((text, pixels(text) * 4 if prop.type == "POINTER" else pixels(text) + 20))
 
+    def texts(self):
+        return [text for part in self.parts
+                for text in (part.texts() if isinstance(part, Layout) else [part[0]])]
+
     def cut_off(self, width):
         """The texts that don't fit when this part of the panel is so many pixels wide."""
         if self.kind == "box":
@@ -78,17 +84,36 @@ class Layout:
 
 
 class SidebarTest(unittest.TestCase):
-    def cut_off(self, panel):
+    def drawn(self, panel):
         layout = Layout()
         panel.draw(types.SimpleNamespace(layout=layout), bpy.context)
         self.assertTrue(layout.parts)
-        return layout.cut_off(WIDTH)
+        return layout
+
+    def cut_off(self, panel):
+        return self.drawn(panel).cut_off(WIDTH)
 
     def test_the_panel(self):
         s, wm = bpy.context.scene.om3d_topo, bpy.context.window_manager
         for s.extend_key in ("TAB", "ALT"):
             for wm.om3d_topo_running in (True, False):
                 self.assertEqual(self.cut_off(addon.OM3D_PT_retopo_draw), [])
+
+    def test_the_line_about_a_mesh_that_follows_another_reference(self):
+        s = scenes.reset()
+        body, boots = scenes.sphere("Body", sub=1), scenes.sphere("Boots", sub=1)
+        retopo = scenes.mesh("Retopo", [(0, -1, 0)])
+        conform.tag(retopo, body)
+        fixed = ["This mesh follows", "Move to This Reference"]
+        for s.reference, there in ((body, False), (boots, True)):
+            panel = self.drawn(addon.OM3D_PT_retopo_draw)
+            self.assertEqual([text in panel.texts() for text in fixed], [there, there])
+            self.assertEqual(panel.cut_off(WIDTH), [])
+        self.assertIn("Body", panel.texts())
+        body.name = "SM_Character_Body_HighPoly_v012_final"
+        self.assertEqual(self.cut_off(addon.OM3D_PT_retopo_draw), [body.name])  # and nothing else
+        scenes.activate(body)
+        self.assertNotIn("This mesh follows", self.drawn(addon.OM3D_PT_retopo_draw).texts())
 
     def test_the_note_about_the_old_version(self):
         with mock.patch.object(addon, "old_version", return_value="om3d_topo_draw"):

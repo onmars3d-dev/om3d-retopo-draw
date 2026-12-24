@@ -70,6 +70,8 @@ You can hide the reference with H and verts still land on it. If you switch it o
 
 Each retopo mesh remembers the reference it was drawn on, so a scene can hold several (a body and boots, say) and every mesh stays on its own, whichever one the panel shows.
 
+To move a mesh to another high poly on purpose, select it and pick the other one as Reference. A line under it says which one the mesh follows, with the button **Move to This Reference** below it. Every vert goes to the nearest point on the new surface, so line the two up first. Mirror and Surface Offset go along, and one Ctrl+Z brings it all back.
+
 If you delete a high poly and import a new version of it, pick the new one as Reference. The retopo mesh goes by that one from then on, and Conform Selected brings its verts over.
 
 ## Recovery copy

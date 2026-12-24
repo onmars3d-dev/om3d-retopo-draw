@@ -111,12 +111,6 @@ def _is_prop(obj):
             and not obj.get(RETOPO_TAG) and len(obj.data.polygons) > 0)
 
 
-def _drawn_on_another(obj, ref, scene):
-    """The reference this mesh was drawn on, if that is another one than `ref` and still in the scene."""
-    own = ties.own_reference(obj, scene) if obj is not None else None
-    return own if own != ref else None
-
-
 class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoToolsMixin, bpy.types.Operator):
     """Toggle Retopo Draw mode: draw retopology on the reference mesh"""
     bl_idname = "om3d.retopo_draw"
@@ -159,7 +153,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.settings = settings
         self.ref = ref
         active = context.active_object
-        own = _drawn_on_another(active, ref, context.scene)
+        own = ties.other_reference(active, ref, context.scene)
         if active != ref and own is not None:
             self.report({"INFO"}, f"{active.name} stays on {own.name}. New mesh for {ref.name}")
         elif active != ref and _is_prop(active):
@@ -251,7 +245,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         # just happens to be active, nor into the retopo mesh of another reference
         unusable = (obj is None or obj == ref or obj.type != "MESH" or obj.data == ref.data
                     or obj.library is not None or obj.data.library is not None or _is_prop(obj)
-                    or _drawn_on_another(obj, ref, context.scene) is not None)
+                    or ties.other_reference(obj, ref, context.scene) is not None)
         if obj is not None and obj.mode != "OBJECT" and unusable:
             bpy.ops.object.mode_set(mode="OBJECT")
         if unusable:
