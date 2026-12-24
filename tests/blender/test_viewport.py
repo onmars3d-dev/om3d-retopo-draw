@@ -133,3 +133,31 @@ class StatusBarTest(ViewportCase):
             self.session.move((x, 0))
         self.session.click((0, 0))
         self.assertEqual(self.texts, [])
+
+
+class UndoOverNewDataTest(ViewportCase):
+    """Separate, or another add-on that makes something, puts a step in Blender's undo list that
+    holds the whole file. Going back over it replaces every object."""
+
+    def test_the_session_goes_on_with_the_same_mesh(self):
+        self.session.start()
+        self.session.click((0, 0))
+        bpy.data.images.new("Made by something else", 4, 4)
+        self.session.click((60, 0))
+        name = self.session.obj.name
+        bpy.ops.ed.undo()
+        self.assertEqual(self.session.move((0, 60)), {"PASS_THROUGH"})
+        self.assertTrue(self.session.ctx.window_manager.om3d_topo_running)
+        self.assertEqual((self.session.obj.name, self.verts()), (name, 1))
+        self.assertEqual(self.session.settings, bpy.context.scene.om3d_topo)
+        self.session.click((0, 60))
+        self.assertEqual(self.verts(), 2)
+
+    def test_it_ends_when_the_mesh_is_gone(self):
+        bpy.ops.ed.undo_push(message="before")
+        self.session.start()
+        name = self.session.obj.name
+        while name in bpy.data.objects:
+            self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
+        self.assertEqual(self.session.move((0, 0)), {"FINISHED"})
+        self.assertFalse(self.session.ctx.window_manager.om3d_topo_running)

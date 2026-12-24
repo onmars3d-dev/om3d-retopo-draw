@@ -54,13 +54,26 @@ def _tag_all(context):
                 area.tag_redraw()
 
 
-# The running session's draw handlers. They are kept here, on the module, and not only on
+# The running session and its draw handlers. They are kept here, on the module, and not only on
 # the operator: Blender can drop the operator without warning (file load, add-on disabled),
 # and then only the module is left to clean up.
-_SESSION = {"h_view": None, "h_px": None}
+_SESSION = {"h_view": None, "h_px": None, "op": None}
 
 
-def _remove_draw_handlers():
+def _after_undo(_scene=None, _depsgraph=None):
+    if _SESSION["op"] is not None:
+        _SESSION["op"]._reconnect()
+        _mark_dirty()
+
+
+HANDLERS = (("depsgraph_update_post", _mark_dirty), ("undo_post", _after_undo), ("redo_post", _after_undo))
+
+
+def _remove_handlers():
+    _SESSION["op"] = None
+    for name, handler in HANDLERS:
+        if handler in getattr(bpy.app.handlers, name):
+            getattr(bpy.app.handlers, name).remove(handler)
     for key in ("h_view", "h_px"):
         h = _SESSION[key]
         if h is not None:
@@ -73,9 +86,7 @@ def _remove_draw_handlers():
 
 def shutdown_session():
     """End a running session from outside the operator (add-on disabled, file loaded)."""
-    _remove_draw_handlers()
-    if _mark_dirty in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.remove(_mark_dirty)
+    _remove_handlers()
     try:
         wm = bpy.context.window_manager
         if getattr(wm, "om3d_topo_running", False):
@@ -145,6 +156,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if active != ref and _is_prop(active):
             self.report({"INFO"}, f"Drawing on a new mesh. To draw on '{active.name}', start from its Edit Mode")
         self.obj = self._get_or_create_retopo(context, ref)
+        self.uids = context.scene.session_uid, self.obj.session_uid  # they stay the same through undo
         conform.tag(self.obj, ref)
         mods.sync_ref_lock(context.scene)
         try:
@@ -186,13 +198,14 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         ov_mod.claim_retopology(self.area.spaces.active)
 
         try:
-            _remove_draw_handlers()  # never two sets, even after an unclean exit
+            _remove_handlers()  # never two sets, even after an unclean exit
             _SESSION["h_view"] = bpy.types.SpaceView3D.draw_handler_add(
                 draw.draw_view, (self,), "WINDOW", "POST_VIEW")
             _SESSION["h_px"] = bpy.types.SpaceView3D.draw_handler_add(
                 draw.draw_px, (self,), "WINDOW", "POST_PIXEL")
-            if _mark_dirty not in bpy.app.handlers.depsgraph_update_post:
-                bpy.app.handlers.depsgraph_update_post.append(_mark_dirty)
+            for name, handler in HANDLERS:
+                getattr(bpy.app.handlers, name).append(handler)
+            _SESSION["op"] = self
 
             wm.om3d_topo_running = True
             self.workspace = context.workspace  # the text is stored on it, even after a switch
@@ -238,6 +251,18 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if obj.mode != "EDIT":
             bpy.ops.object.mode_set(mode="EDIT")
         return obj
+
+    def _reconnect(self):
+        """Blender's undo list also holds steps with the whole file, one for every time something was
+        made or deleted (Separate, or another add-on). Undo and redo past such a step replace the
+        scene and the mesh, so get them again."""
+        scene, obj = self.uids
+        for s in bpy.data.scenes:
+            if s.session_uid == scene:
+                self.settings = s.om3d_topo
+        for o in bpy.data.objects:
+            if o.session_uid == obj:
+                self.obj = o
 
     # ------------------------------------------------------------ helpers
     @property
@@ -1001,11 +1026,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             self.report({"WARNING"}, f"Retopo Draw couldn't write its recovery copy: {e}")
 
     def _finish(self, context):
-        _remove_draw_handlers()
-        try:
-            bpy.app.handlers.depsgraph_update_post.remove(_mark_dirty)
-        except ValueError:
-            pass
+        _remove_handlers()
         try:
             self.workspace.status_text_set(None)
         except Exception:
