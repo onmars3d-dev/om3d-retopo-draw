@@ -28,9 +28,9 @@ class CountingSession(scenes.Session):
     def mouse(self, value):
         self._mouse = value
 
-    def _visible(self, world, co2d):
+    def _visible(self, world, co2d, slack=None):
         self.rays += 1
-        return super()._visible(world, co2d)
+        return super()._visible(world, co2d, slack)
 
 
 class HoverCase(unittest.TestCase):

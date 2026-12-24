@@ -22,6 +22,13 @@ def _diagonal(ref):
     return (bb[6] - bb[0]).length
 
 
+def _ray_direction(v):
+    """`v` normalized, for ray_cast. When the tree picks the faces to test, it takes a ray that is
+    less than 1e-7 off an axis as exactly along it, but not when it tests them. An orthographic view
+    turned with the numpad has such rays, and they slip through between two faces. So make it exact."""
+    return Vector([0.0 if abs(c) < 1.2e-7 else c for c in v.normalized()])
+
+
 def mirror_merge_threshold(ref):
     """Merge distance for the Mirror modifier on a retopo mesh of this reference."""
     return max(_diagonal(ref) * 1e-4, 1e-6)
@@ -40,7 +47,9 @@ class Surface:
         self.seam_eps = (diag or 1.0) * 1e-5       # modal tool: on the mirror plane
         self.conform_eps = max(diag * 1e-4, 1e-7)  # Live Conform: off the surface, and on the plane
         self.guard_eps = max(max(ref.dimensions) / max(scale, 1e-9) * 1e-4, 1e-6)  # modal tool: off the surface
-        self._reach = diag * scale * 2.0 + 1.0     # longer than any ray across the reference
+        corners = [self.mw @ Vector(c) for c in ref.bound_box]
+        self._middle = sum(corners, Vector()) / 8.0
+        self._reach = max((c - self._middle).length for c in corners) * 4.0 + 1.0  # longer than any ray across the reference
 
     # ------------------------------------------------------------ the surface
     def nearest(self, world):
@@ -62,22 +71,29 @@ class Surface:
 
     def ray(self, origin, direction):
         """First hit of a ray on the surface, or None."""
-        o = self.inv @ origin
-        d = (self.inv.to_3x3() @ direction).normalized()
+        direction = direction.normalized()
+        # an orthographic view starts its rays hundreds of metres out: come up to the reference first
+        away = (self._middle - origin).dot(direction) - self._reach
+        o = self.inv @ (origin + direction * max(away, 0.0))
+        d = _ray_direction(self.inv.to_3x3() @ direction)
         loc, _n, _i, _d = self.bvh.ray_cast(o, d)
         return None if loc is None else self.mw @ loc
 
-    def visible(self, world, eye):
-        """True when nothing on the surface sits between `eye` and `world`."""
-        if (world - eye).length < 1e-9:
+    def visible(self, world, eye, slack=None):
+        """True when nothing on the surface sits between `eye` and `world`. The surface may be up
+        to `slack` in front of the point: half a percent of the distance when left out."""
+        dist = (world - eye).length
+        if dist < 1e-9:
             return True
-        o = self.inv @ eye
-        d_local = self.inv @ world - o
-        dist_local = d_local.length
-        loc, _n, _i, hit_d = self.bvh.ray_cast(o, d_local.normalized(), dist_local)
-        if loc is None:
+        # look from the point towards the eye, which is hundreds of metres away in an orthographic view
+        o = self.inv @ world
+        to_eye = self.inv @ eye - o
+        dist_local = to_eye.length
+        start = dist_local * (0.005 if slack is None else slack / dist) + 1e-5
+        if start >= dist_local:
             return True
-        return hit_d >= dist_local * 0.995 - 1e-5
+        d = _ray_direction(to_eye)
+        return self.bvh.ray_cast(o + d * start, d, dist_local - start)[0] is None
 
     # ------------------------------------------------------------ the mirror plane
     def plane_coord(self, world, axis):

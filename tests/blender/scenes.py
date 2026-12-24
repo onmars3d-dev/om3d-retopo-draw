@@ -75,10 +75,16 @@ class Context:
         return getattr(bpy.context, name)
 
 
+def pixel(xy):
+    """Where a point `xy` px from the middle of the viewport is in the region."""
+    return Vector((W / 2 + xy[0], H / 2 + xy[1]))
+
+
 def front_view():
     view = Matrix.Rotation(-1.5707963267948966, 4, "X")  # looking along +Y, Z up
     view.translation.z = -10.0
-    window = Matrix.Diagonal((2 * PX / W, 2 * PX / H, -0.01, 1.0))
+    # 500 m either way, what Blender makes of a Clip End of 1000 m
+    window = Matrix.Diagonal((2 * PX / W, 2 * PX / H, -0.002, 1.0))
     return types.SimpleNamespace(is_perspective=False, view_perspective="ORTHO", view_matrix=view,
                                  perspective_matrix=window @ view, view_distance=10.0,
                                  view_rotation=view.to_quaternion().inverted())

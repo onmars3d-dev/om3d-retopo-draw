@@ -39,13 +39,7 @@ class TopoEditMixin:
         """Is a point on an edge/face visible? Flat edges and faces dip under a curved
         surface, so the surface along the view ray may sit up to `slack` in front of it."""
         sc = self._screen(world)
-        if sc is None:
-            return False
-        origin, _ = self._view_ray(sc)
-        hit = self._ray_ref(sc)
-        if hit is None:
-            return True
-        return (hit - origin).length >= (world - origin).length - slack
+        return sc is not None and self._visible(world, sc, slack)
 
     def _pick_any(self):
         """Visible vert under the mouse, else edge, else face. Returns (vert, edge, face)."""
