@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Lock Reference keeps track of the high poly when you rename it. Before, a renamed one stayed unselectable after you picked another reference. If you had made the high poly unselectable yourself, it now stays that way. In a file from an earlier version, click Lock Reference off and on once, or its high poly stays unselectable when you pick another one.
 - Starting Retopo Draw with a reference that's switched off in the Outliner (its monitor icon, or its collection) now tells you so. Before, it stopped with a Python error and left an empty retopo mesh and Edit Mode behind. Conform Selected and Bridge Selected tell you too, and Live Conform waits until the reference is back on.
 - Live Conform only turns on face snapping while the reference is visible. With the reference hidden, a vert you dragged could snap to whatever else was in view.
 - Clearing Reference with Mirror on no longer makes the Retopo Overlay disappear from every retopo mesh. The mirrored half and the offset of the tint now come from each mesh's own Mirror and Surface Offset, so they're right with several retopo meshes in a scene.

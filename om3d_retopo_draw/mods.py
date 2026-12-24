@@ -78,48 +78,57 @@ def on_setting_changed(self, context):
 
 
 def on_reference_changed(self, context):
-    """Another Reference was picked. Only matters for a mesh that goes by the panel: one that
-    was drawn on keeps the reference it was drawn on."""
+    """Another Reference was picked. The active mesh only follows when it goes by the panel:
+    one that was drawn on keeps the reference it was drawn on."""
+    sync_ref_lock(self.id_data)
     obj = retopo_object(context)
     if self.reference is not None and obj is not None and conform.REF_KEY not in obj:
         on_setting_changed(self, context)
 
 
 # ---------------------------------------------------------------- Lock Reference
-LOCK_KEY = "om3d_ref_locked"  # scene prop: name of the object we made unselectable
+LOCK_KEY = "om3d_locked_ref"  # scene prop: the object we made unselectable
 
 
 def sync_ref_lock(scene):
-    """Make the reference unselectable while Lock Reference is on. Only undoes
-    what we did: the previous reference gets its selectability back."""
-    self = getattr(scene, "om3d_topo", None)
-    if self is None:
+    """Make the reference unselectable while Lock Reference is on. Only undoes what we did:
+    the previous reference is selectable again, unless the artist had already switched that
+    off before we came along."""
+    s = getattr(scene, "om3d_topo", None)
+    if s is None:
         return
-    ref = self.reference
-    prev = bpy.data.objects.get(scene.get(LOCK_KEY, ""))
-    if prev is not None and prev != ref:
-        prev.hide_select = False
-    if ref is not None and self.lock_reference:
+    ref = s.reference if s.lock_reference else None
+    if scene.get(LOCK_KEY) != ref:
+        _unlock(scene)
+    if ref is None:
+        return
+    if not ref.hide_select:
         ref.hide_select = True
-        try:
-            ref.select_set(False)
-        except RuntimeError:
-            pass  # not in this view layer
-        scene[LOCK_KEY] = ref.name
-    else:
-        if ref is not None and scene.get(LOCK_KEY) == ref.name:
-            ref.hide_select = False
-        if LOCK_KEY in scene:
-            del scene[LOCK_KEY]
+        scene[LOCK_KEY] = ref
+    try:
+        ref.select_set(False)
+    except RuntimeError:
+        pass  # not in this view layer
+
+
+def _unlock(scene):
+    obj = scene.get(LOCK_KEY)
+    if obj is not None:
+        obj.hide_select = False
+    if LOCK_KEY in scene:
+        del scene[LOCK_KEY]
+
+
+def on_lock_changed(self, context):
+    """The button next to Reference. Switching it off makes the reference selectable, whoever
+    locked it."""
+    sync_ref_lock(self.id_data)
+    if self.reference is not None and not self.lock_reference:
+        self.reference.hide_select = False
 
 
 def unlock_all():
     """Add-on being disabled: give every locked reference its selectability back,
     so the high poly isn't left unclickable with no button to fix it."""
     for scene in bpy.data.scenes:
-        name = scene.get(LOCK_KEY, "")
-        obj = bpy.data.objects.get(name) if name else None
-        if obj is not None:
-            obj.hide_select = False
-        if LOCK_KEY in scene:
-            del scene[LOCK_KEY]
+        _unlock(scene)

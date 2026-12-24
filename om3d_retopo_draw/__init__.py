@@ -22,14 +22,6 @@ def _read_version():
 
 VERSION = _read_version()
 
-def _sync_ref_lock(self, context):
-    mods.sync_ref_lock(context.scene)
-
-
-def _on_reference_changed(self, context):
-    mods.sync_ref_lock(context.scene)
-    mods.on_reference_changed(self, context)
-
 
 class OM3D_RetopoSettings(bpy.types.PropertyGroup):
     reference: bpy.props.PointerProperty(
@@ -37,10 +29,10 @@ class OM3D_RetopoSettings(bpy.types.PropertyGroup):
         description="High poly mesh to draw retopology on",
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
-        update=_on_reference_changed,
+        update=mods.on_reference_changed,
     )
     lock_reference: bpy.props.BoolProperty(
-        name="Lock Reference", default=True, update=_sync_ref_lock,
+        name="Lock Reference", default=True, update=mods.on_lock_changed,
         description="Make the reference unselectable in the viewport, so clicks and box "
                     "selects only pick the retopo mesh. Turn off to select it again")
     extend_key: bpy.props.EnumProperty(
