@@ -339,6 +339,11 @@ class SessionTest(SessionCase):
         self.s.surface_offset = 0.05
         self.assert_same_tint_outside_the_mode()
 
+    def test_show_overlays_does_not_take_it_away_while_you_draw(self):
+        """Outside the mode it does, see ShowOverlaysTest."""
+        self.show_overlays = False
+        self.assertNotEqual(self.draw().tris, [])
+
     def test_with_a_dot_and_a_hidden_face(self):
         self.session.click((-60, 20))
         self.session.move((-300, -300))  # a vert under the mouse gets a mark too

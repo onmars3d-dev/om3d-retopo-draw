@@ -27,7 +27,7 @@
 - A file you save while you draw keeps your own setting of Blender's Retopology overlay. Retopo Draw has that overlay on while it runs, and a file saved in the middle of it opened with the overlay on for good. The same went for your viewports when you opened another file with Load UI off.
 - When two scenes have the same high poly as their locked Reference, picking another one in the first scene no longer unlocks it for the second.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
-- Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
+- Outside Retopo Draw, turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean. While you draw, the tint stays.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
 - Dragging on a dense retopo mesh is smoother, because Retopo Draw now draws its tint the same fast way while it's on. On a sphere with 9,800 faces every step of a drag took about 140 ms and now takes about 40 ms. The edge line along the mirror plane is a solid line now, without specks of the mirrored half's color in it.
 - Live Conform no longer prints an error for every change when a script or another tool opens a file and goes on working in it.
