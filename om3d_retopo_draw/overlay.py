@@ -247,6 +247,9 @@ def _view_spaces():
 def _retopo_wanted(context):
     if getattr(context.window_manager, "om3d_topo_running", False):
         return True  # Retopo Draw shows it while the mode is on
+    active = context.view_layer.objects.active
+    if active is None or active.mode != "EDIT":
+        return False  # so nothing is: no need to look through the whole scene four times a second
     s, objs = _targets(context)
     return any(o.mode == "EDIT" for o in objs)
 

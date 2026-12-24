@@ -400,3 +400,22 @@ class DenseSessionTest(SessionCase):
             self.retopo.data.update()
             bpy.context.view_layer.update()
         self.assertLess(inside, seconds(edit) * 2)
+
+
+class RetopologyOverlayTest(OverlayCase):
+    """Four times a second a timer asks if Blender's own Retopology overlay has to be on."""
+
+    def test_the_objects_are_only_looked_through_while_something_is_in_edit_mode(self):
+        with mock.patch.object(overlay, "_targets", wraps=overlay._targets) as looked:
+            scenes.activate(self.retopo)
+            self.assertFalse(overlay._retopo_wanted(bpy.context))
+            looked.assert_not_called()
+            scenes.mode("EDIT")
+            self.assertTrue(overlay._retopo_wanted(bpy.context))
+
+    def test_a_retopo_mesh_edited_together_with_another_mesh_counts(self):
+        scenes.activate(self.other)
+        self.retopo.select_set(True)
+        scenes.mode("EDIT")
+        self.assertEqual((self.retopo.mode, bpy.context.object), ("EDIT", self.other))
+        self.assertTrue(overlay._retopo_wanted(bpy.context))
