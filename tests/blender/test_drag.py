@@ -3,7 +3,7 @@
 import unittest
 
 import scenes
-from om3d_retopo_draw import draw
+from om3d_retopo_draw import core, draw
 
 
 class Session(scenes.Session):
@@ -135,6 +135,85 @@ class ExtendTest(DragCase):
             self.assertGreater(f.normal.dot(f.calc_center_median()), 0.0)
             self.assertGreater(f.calc_area(), 0.001)
         self.assertEqual(self.session.undo_steps, ["Extend"])
+
+
+class JoinTest(unittest.TestCase):
+    """Dragging or extending an edge onto a border. Every end with a snap mark becomes part of it."""
+    radius = 12
+
+    def setUp(self):
+        s = scenes.reset()
+        s.reference = scenes.mesh("Wall", [(-3, 0, -3), (3, 0, -3), (3, 0, 3), (-3, 0, 3)], [(0, 1, 2, 3)])
+        s.weld_radius = self.radius
+        self.session = Session()
+
+    def tearDown(self):
+        self.session.stop()
+        scenes.mode("OBJECT")
+
+    def join(self, *quads, start, end, **keys):
+        """Draw these quads, drag from start to end, and return how many snap marks there were just before
+        the release, and how many corners every face has now."""
+        self.tearDown()
+        self.setUp()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        for left, bottom, right, top in quads:
+            for xy in ((left, bottom), (right, bottom), (right, top), (left, top)):
+                self.session.move(xy)
+                if self.session.hover_vert is None:
+                    self.session.click(xy)
+            self.session.click(((left + right) / 2, (bottom + top) / 2), shift=True)
+        self.assertEqual([len(f.verts) for f in self.session.bm.faces], [4] * len(quads))
+        self.session.move(start, **keys)
+        self.session.send("LEFTMOUSE", "PRESS", start, **keys)
+        for i in range(1, 9):
+            self.session.move([a + (b - a) * i / 8 for a, b in zip(start, end)], **keys)
+        marks = len(self.session.snap_pts)
+        self.session.send("LEFTMOUSE", "RELEASE", end, **keys)
+        return marks, sorted(len(f.verts) for f in self.session.bm.faces)
+
+    def loose(self):
+        """Verts that lie on an edge or on another vert without being part of it: it looks closed, but isn't."""
+        found = []
+        for v in self.session.bm.verts:
+            for e in self.session.bm.edges:
+                if v not in e.verts:
+                    d, _t = core.segment_param(v.co, *(x.co for x in e.verts))
+                    if d < 1e-4:
+                        found.append(tuple(round(c * scenes.PX) for c in v.co.xz))
+        return found
+
+    LONG, SMALL = (-150, -100, 150, 0), (-40, 40, 40, 100)
+
+    def test_both_ends_on_one_longer_edge(self):
+        for keys, corners in (({}, [4, 6]), ({"alt": True}, [4, 4, 6])):
+            with self.subTest(keys):
+                self.assertEqual(self.join(self.LONG, self.SMALL, start=(0, 40), end=(0, 0), **keys), (2, corners))
+                self.assertEqual(self.loose(), [])
+
+    def test_one_end_on_a_vert_and_one_on_the_edge_next_to_it(self):
+        pair = (-150, -100, 0, 0), (0, -100, 150, 0)
+        for left in (0, -70):
+            for keys, corners in (({}, [4, 4, 5]), ({"alt": True}, [4, 4, 4, 5])):
+                with self.subTest((left, keys)):
+                    self.assertEqual(self.join(*pair, (left, 40, left + 70, 100), start=(left + 35, 40),
+                                               end=(left + 35, 0), **keys), (2, corners))
+                    self.assertEqual(self.loose(), [])
+
+    def test_a_whole_border_loop_on_verts_and_edges(self):
+        """Seven ends: four on verts, one on the first edge and two on the second."""
+        below = [(x, -100, x + 100, 0) for x in (-150, -50, 50)]
+        ends = (-150, -90, -50, -20, 20, 50, 150)
+        above = [(a, 40, b, 100) for a, b in zip(ends, ends[1:])]
+        self.assertEqual(self.join(*below, *above, start=(0, 40), end=(0, 0), ctrl=True, alt=True),
+                         (7, [4] * 13 + [5, 6]))
+        self.assertEqual(self.loose(), [])
+
+    def test_a_short_edge_across_the_border_closes_on_one_spot(self):
+        """Both its ends are within reach of the border, and nearest to the same place on it."""
+        self.radius = 20
+        self.assertEqual(self.join(self.LONG, (0, 20, 60, 56), start=(0, 38), end=(0, 0)), (2, [3, 5]))
+        self.assertEqual(self.loose(), [])
 
 
 class CancelTest(DragCase):

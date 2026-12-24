@@ -153,24 +153,27 @@ class TopoSymmetryMixin:
         self.snap_segs = []
 
     def _snap_commit(self):
-        """Merge every snapped vert into its target (verts first, then edge splits)."""
+        """Join every snapped vert to its target: a vert, or an edge, which gets cut there."""
         hits, self.snap_hits = getattr(self, "snap_hits", {}), {}
         self._snap_reset_marks()
         bm = self.bm
         merged = 0
+        cuts = {}
         for v, hit in hits.items():
-            if hit[0] == "vert" and v.is_valid and hit[1].is_valid and v is not hit[1]:
-                bmesh.ops.pointmerge(bm, verts=[v, hit[1]], merge_co=hit[1].co.copy())
+            if not (v.is_valid and hit[1].is_valid):
+                continue
+            if hit[0] == "edge":
+                cuts.setdefault(hit[1], []).append((hit[2], v))
+            elif v is not hit[1]:
+                # the first one stays, and so do its edges: another vert may have snapped to one of them
+                bmesh.ops.pointmerge(bm, verts=[hit[1], v], merge_co=hit[1].co.copy())
                 merged += 1
-        for v, hit in hits.items():
-            if hit[0] != "edge" or not v.is_valid or not hit[1].is_valid:
-                continue
-            e, t = hit[1], hit[2]
-            if v in e.verts:
-                continue
-            a = e.verts[0]
-            _ne, nv = bmesh.utils.edge_split(e, a, t)
-            nv.co = v.co.copy()
-            bmesh.ops.pointmerge(bm, verts=[v, nv], merge_co=nv.co.copy())
-            merged += 1
+        for e, ends in cuts.items():
+            a, length, nv = e.verts[0], 1.0, None
+            for t, v in sorted(ends, key=lambda end: -end[0]):  # towards a: e is always the piece that's left
+                if length - t > 1e-4:
+                    e, nv = bmesh.utils.edge_split(e, a, t / length)
+                    length = t
+                bmesh.ops.pointmerge(bm, verts=[nv, v], merge_co=v.co.copy())
+                merged += 1
         return merged
