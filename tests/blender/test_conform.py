@@ -98,3 +98,28 @@ class SnappingWhileDraggingTest(ConformCase):
         self.ref.hide_set(True)
         self.enter_edit_mode()
         self.assertAlmostEqual(self.pull_first_vert(-1.3), -1.0, delta=0.02)
+
+    def test_another_scene_keeps_its_own_snapping(self):
+        one, two = bpy.context.scene, bpy.data.scenes.new("Two")
+        one.tool_settings.snap_elements = {"VERTEX"}
+        two.tool_settings.snap_elements = {"INCREMENT"}
+        self.enter_edit_mode()
+        self.assertTrue(one.tool_settings.use_snap)
+        bpy.context.window.scene = two
+        bpy.context.view_layer.update()
+        conform.on_depsgraph(two, bpy.context.evaluated_depsgraph_get())
+        self.assertEqual((two.tool_settings.use_snap, two.tool_settings.snap_elements), (False, {"INCREMENT"}))
+        self.assertTrue(one.tool_settings.use_snap)          # its mesh is still in Edit Mode
+        bpy.context.window.scene = one
+        scenes.mode("OBJECT")
+        bpy.context.view_layer.update()
+        self.assertEqual((one.tool_settings.use_snap, one.tool_settings.snap_elements), (False, {"VERTEX"}))
+
+    def test_switching_the_add_on_off_gives_every_scene_its_snapping_back(self):
+        one, two = bpy.context.scene, bpy.data.scenes.new("Two")
+        self.enter_edit_mode()
+        bpy.context.window.scene = two
+        self.addCleanup(conform.register)
+        conform.unregister()
+        self.assertEqual((one.tool_settings.use_snap, two.tool_settings.use_snap), (False, False))
+        bpy.context.window.scene = one

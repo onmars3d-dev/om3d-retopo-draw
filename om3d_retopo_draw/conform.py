@@ -26,7 +26,7 @@ SNAP_PROP = "om3d_snap_saved"  # scene: the user's own snapping settings while w
 _state = {
     "baseline": {},      # object name -> rounded coords of verts that were already off the surface
     "edit_obj": None,    # name of the object in Edit Mode at the last update
-    "snap_saved": None,  # the user's own snapping settings, restored when conform lets go
+    "snap_saved": {},    # scene uid -> the user's own snapping settings there, restored when conform lets go
     "busy": False,
 }
 
@@ -162,27 +162,24 @@ def _stored_snapping(scene):
     return {k: (set(v) if isinstance(v, list) else v) for k, v in data.items() if k in SNAP_KEYS}
 
 
-def _apply_snapping(context, on):
-    scene = context.scene
-    ts = scene.tool_settings
-    if _state["snap_saved"] is None:
-        # a file saved (or loaded) while the override was on: pick the originals back up
-        _state["snap_saved"] = _stored_snapping(scene)
-    fresh = False
-    if on and _state["snap_saved"] is None:
-        fresh = True
+def _apply_snapping(scene, on):
+    """Switch the forced snapping of one scene on, or give it its own settings back. Every scene
+    has its own: after a switch to another scene, the first one's mesh is still in Edit Mode."""
+    ts, uid = scene.tool_settings, scene.session_uid
+    # a file saved (or loaded) while the override was on: pick the originals back up
+    saved = _state["snap_saved"].get(uid) or _stored_snapping(scene)
+    if on and saved is None:
         saved = {}
         for k in SNAP_KEYS:
             if hasattr(ts, k):
                 v = getattr(ts, k)
                 saved[k] = set(v) if isinstance(v, set) else v
-        _state["snap_saved"] = saved
+        _state["snap_saved"][uid] = saved
         try:
             scene[SNAP_PROP] = json.dumps({k: (sorted(v) if isinstance(v, set) else v)
                                            for k, v in saved.items()})
         except (TypeError, AttributeError):
             pass  # scene not writable right now; the in-memory copy still works
-    if on and fresh:
         # set once, when the override starts: the user can still change snapping afterwards
         ts.use_snap = True
         ts.snap_elements = {"FACE_NEAREST"}
@@ -194,13 +191,13 @@ def _apply_snapping(context, on):
         ts.use_snap_scale = True
         if hasattr(ts, "use_snap_selectable"):
             ts.use_snap_selectable = False  # a locked (unselectable) reference must still snap
-    elif not on and _state["snap_saved"] is not None:
-        for k, v in _state["snap_saved"].items():
+    elif not on and saved is not None:
+        for k, v in saved.items():
             try:
                 setattr(ts, k, v)
             except (AttributeError, TypeError, ValueError):
                 pass
-        _state["snap_saved"] = None
+        _state["snap_saved"].pop(uid, None)
         try:
             if SNAP_PROP in scene:
                 del scene[SNAP_PROP]
@@ -259,7 +256,7 @@ def on_depsgraph(scene, depsgraph):
             _state["baseline"].pop(name, None)
         if name not in _state["baseline"] and s is not None and s.live_conform and is_retopo(obj, s):
             _make_baseline(context, obj, s)
-        _apply_snapping(context, _snap_wanted(context) and not _topo_running(context))
+        _apply_snapping(context.scene, _snap_wanted(context) and not _topo_running(context))
         if obj is None or s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s):
             return
         if not any(u.id.original == obj.data or u.id.original == obj for u in depsgraph.updates):
@@ -276,14 +273,14 @@ def on_setting_changed(self, context):
     obj = _edited(context)
     if self.live_conform and is_retopo(obj, self):
         _make_baseline(context, obj, self)
-    _apply_snapping(context, _snap_wanted(context) and not _topo_running(context))
+    _apply_snapping(context.scene, _snap_wanted(context) and not _topo_running(context))
 
 
 def reset_state():
     """A new file was loaded: nothing remembered about the old one applies any more."""
     _state["baseline"] = {}
     _state["edit_obj"] = None
-    _state["snap_saved"] = None   # the new file's own stored copy (if any) is picked up later
+    _state["snap_saved"] = {}   # the new file's own stored copies (if any) are picked up later
     _state["busy"] = False
     surface.forget()
 
@@ -299,7 +296,8 @@ def unregister():
     if bpy.app.timers.is_registered(_pass):
         bpy.app.timers.unregister(_pass)
     try:
-        _apply_snapping(bpy.context, False)
+        for scene in bpy.data.scenes:
+            _apply_snapping(scene, False)
     except Exception:
         pass
 
