@@ -196,7 +196,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
             wm.om3d_topo_running = True
             self.workspace = context.workspace  # the text is stored on it, even after a switch
-            self.workspace.status_text_set(status_text(settings))
+            self.keys_shown = None
+            self._show_keys(context)
             self._refresh(event)
             _tag_all(context)
         except Exception:
@@ -772,6 +773,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if self.state in TOOL_STATES:
             return self._modal_tool(event)
         if self.state == "IDLE":
+            self._show_keys(context)
             self._check_foreign(context)
             if event.value != "PRESS":  # not between a click and what it does
                 self._autosave(context)
@@ -827,6 +829,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         idle = self.state == "IDLE"
         if idle and not self._in_viewport(event):
             self.show_brush = False
+            if event.value == "PRESS":
+                self.keys_shown = None
             # a key let go outside the viewport must not stay "held"
             if event.value == "RELEASE":
                 if event.type == "TAB":
@@ -974,7 +978,17 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return self._finish(context)
 
         # Everything else (Ctrl+Z, K, Ctrl+R, G, E, X...) goes to Blender as usual.
+        if event.value == "PRESS":
+            self.keys_shown = None
         return {"PASS_THROUGH"}
+
+    def _show_keys(self, context):
+        """The mode's keys in the status bar. Written again when the extend key was changed, and after
+        a press that went to Blender (keys_shown is None then): its tools clear the text at their end."""
+        text = status_text(self.settings)
+        if text != self.keys_shown and not self._other_modal_running(context):
+            self.workspace.status_text_set(text)
+            self.keys_shown = text
 
     def _autosave(self, context):
         now = time.monotonic()

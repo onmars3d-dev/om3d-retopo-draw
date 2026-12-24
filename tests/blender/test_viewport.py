@@ -104,3 +104,32 @@ class QuadViewTest(ViewportCase):
             delattr(gone, name)
         self.session.click((60, 0))
         self.assertEqual(self.verts(), 2)
+
+
+class StatusBarTest(ViewportCase):
+    def test_it_names_the_extend_key_that_is_set(self):
+        self.session.start()
+        self.assertIn("Alt+drag: extend", self.texts[-1])
+        self.s.extend_key = "TAB"
+        self.session.move((10, 0))
+        self.assertIn("Tab+drag: extend", self.texts[-1])
+
+    def test_it_comes_back_after_a_tool_of_blender(self):
+        self.session.start()
+        self.texts.clear()
+        self.assertEqual(self.session.send("R", "PRESS", (0, 0), ctrl=True), {"PASS_THROUGH"})
+        self.session.ctx.window.modal_operators = [types.SimpleNamespace(bl_idname="MESH_OT_loopcut_slide")]
+        self.session.send("TIMER", "NOTHING", (0, 0))
+        self.assertEqual(self.texts, [])     # the tool shows its own keys
+        self.session.ctx.window.modal_operators = []
+        self.session.move((10, 0))
+        self.assertEqual(len(self.texts), 1)
+        self.assertIn("LMB: dot / move", self.texts[0])
+
+    def test_moving_the_mouse_does_not_write_it_again(self):
+        self.session.start()
+        self.texts.clear()
+        for x in range(5):
+            self.session.move((x, 0))
+        self.session.click((0, 0))
+        self.assertEqual(self.texts, [])

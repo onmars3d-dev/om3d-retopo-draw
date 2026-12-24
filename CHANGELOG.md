@@ -15,6 +15,7 @@
 - Blender's Adjust Last Operation panel (bottom left, after a loop cut for example) can be opened and used while the mode is on. A click on it used to count as a click in the viewport, so it could even drop a dot behind the panel.
 - Quad View: you can draw in all four views, the mode moves along with the mouse. It only worked in one of them before, and closing Quad View could remove the view it was holding on to.
 - Blender's navigation gizmo works while the mode is on: the ball with the axes, and the zoom, pan, camera and perspective buttons under it. Clicks there did nothing before, which left you without a way to turn the view if you work on a tablet and don't use a middle button.
+- The key list in the status bar comes back after you use one of Blender's own tools in the mode (loop cut, grab, knife). It stayed empty until you restarted the mode. It also changes along when you switch the Extend Key.
 - Clicking a vert, edge or face no longer nudges it when the mouse slips by a pixel or two. The nudge had no undo step of its own, so the next Ctrl+Z took back more than you expected.
 - Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.
