@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Retopo Draw writes a recovery copy to the temp folder while you draw. Blender pauses its own autosave while the mode is on, so a crash could lose everything since your last save. The copy follows your Auto Save preference and never touches your own file.
 - Switching to another workspace, or closing the viewport you were drawing in, now ends Retopo Draw. Before, it kept running unseen and clicks elsewhere could still add verts to the retopo mesh.
 - Starting Retopo Draw now saves an undo step. Before, the first Ctrl+Z after your first action could go back to before the retopo object existed and end the session.
 - README: the controls table now shows the default extend key (Alt) and lists Ctrl+Alt+LMB drag for extending a border loop. The Mirror tooltip and README say the mirror is across the reference's origin, which is what it has always done.

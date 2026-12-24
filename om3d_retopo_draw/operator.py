@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import time
+
 import bpy
 import bmesh
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
+from . import autosave
 from . import core
 from . import draw
 from .tools import TopoToolsMixin, TOOL_STATES
@@ -148,6 +151,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.snap_verts = {}
         self.snap_edges = []
         self.ext_button = None
+        self.autosaved_at = time.monotonic()
 
         # cached overlay geometry, rebuilt by the draw callback when dirty
         self.ov_tris = []
@@ -732,6 +736,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return self._modal_tool(event)
         if self.state == "IDLE":
             self._check_foreign(context)
+            if event.value != "PRESS":  # not between a click and what it does
+                self._autosave(context)
 
         if (event.type in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"} and self.state == "IDLE"
                 and self._ext_held(event) and self._in_viewport(event)):
@@ -927,6 +933,16 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
         # Everything else (Ctrl+Z, K, Ctrl+R, G, E, X...) goes to Blender as usual.
         return {"PASS_THROUGH"}
+
+    def _autosave(self, context):
+        now = time.monotonic()
+        if not autosave.due(context, now - self.autosaved_at) or self._other_modal_running(context):
+            return
+        self.autosaved_at = now
+        try:
+            autosave.save(context)
+        except (RuntimeError, OSError) as e:
+            self.report({"WARNING"}, f"Retopo Draw couldn't write its recovery copy: {e}")
 
     def _finish(self, context):
         _remove_draw_handlers()
