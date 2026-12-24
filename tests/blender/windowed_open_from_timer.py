@@ -11,6 +11,7 @@ Exits 0 when nothing was printed and Live Conform works afterwards, 1 otherwise.
 """
 import io
 import os
+import shutil
 import sys
 import traceback
 
@@ -106,7 +107,8 @@ def run():
     if STEPS:
         return 0.5
     print(printed.getvalue()[-1500:], file=screen, flush=True)
-    os._exit(1 if problems else 0)
+    shutil.rmtree(bpy.app.tempdir, ignore_errors=True)
+    os._exit(1 if problems else 0)  # a normal exit replaces the user's Recover Last Session file
 
 
 bpy.context.preferences.view.show_splash = False
