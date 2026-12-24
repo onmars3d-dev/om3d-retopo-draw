@@ -54,3 +54,17 @@ class ViewportGoneTest(SessionCase):
         self.session.ctx.screen = types.SimpleNamespace(areas=[])
         self.session.move((0, 0))
         self.assertIsNone(texts["Layout"])
+
+
+class ClearDotsTest(unittest.TestCase):
+    def test_only_on_a_retopo_mesh(self):
+        s = scenes.reset()
+        s.reference = scenes.sphere("High")
+        guide = scenes.mesh("Points of a scan", [(0, 0, 0), (1, 0, 0)])
+        self.assertFalse(bpy.ops.om3d.clear_dots.poll())
+        guide["om3d_retopo"] = True
+        self.assertTrue(bpy.ops.om3d.clear_dots.poll())
+        bpy.ops.om3d.clear_dots()
+        self.assertEqual(len(guide.data.vertices), 0)
+        s.reference = guide
+        self.assertFalse(bpy.ops.om3d.clear_dots.poll())

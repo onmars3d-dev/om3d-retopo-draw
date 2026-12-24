@@ -964,8 +964,11 @@ class OM3D_OT_clear_dots(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return (obj is not None and obj.type == "MESH"
-                and obj != context.scene.om3d_topo.reference)
+        if (obj is None or obj.type != "MESH" or not obj.get(RETOPO_TAG)
+                or obj == context.scene.om3d_topo.reference):
+            cls.poll_message_set("Select a mesh you drew with Retopo Draw")
+            return False
+        return True
 
     def execute(self, context):
         obj = context.active_object
