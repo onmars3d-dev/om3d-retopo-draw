@@ -6,7 +6,7 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
 ## Requirements
 
-- Blender 4.2 or newer (developed and tested on Blender 5.2)
+- Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3)
 - A high-poly reference mesh
 
 ## Install
@@ -78,7 +78,7 @@ If you delete a high poly and import a new version of it, pick the new one as Re
 
 Blender pauses its autosave while a tool like Retopo Draw is running, so the add-on keeps its own recovery copy while you draw. It follows Blender's Auto Save preference: same switch, same interval, same temp folder (Preferences > Save & Load, and File Paths > Temporary Files). The copy is named after your file, for example `body_12345_retopo_autosave_1.blend`, and each new one replaces the last. Your own file is never written to.
 
-After a crash, open the copy from the temp folder and use Save As to put it back with your work. The copies stay in the temp folder when Blender closes and are safe to delete. Saving with Ctrl+S now and then is still a good habit.
+After a crash, open the copy from the temp folder and use Save As to put it back with your work. The copies stay in the temp folder when Blender closes and are safe to delete. Saving with Ctrl+S now and then is still a good habit, in Blender 4.2 most of all. When the copy is written, that version forgets that your own file has unsaved changes until your next edit, so it can close without asking you to save.
 
 ## Panel settings
 
