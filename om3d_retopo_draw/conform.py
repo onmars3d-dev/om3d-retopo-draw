@@ -36,6 +36,13 @@ def _settings(context):
     return getattr(context.scene, "om3d_topo", None)
 
 
+def _edited(context):
+    """The object in Edit Mode, or None. This is what context.edit_object gives, but that one
+    doesn't exist without a window: in a script or timer that has just opened a file."""
+    obj = context.view_layer.objects.active
+    return obj if obj is not None and obj.mode == "EDIT" else None
+
+
 def reference_of(obj, s):
     """The mesh this retopo mesh was drawn on. The panel's Reference only counts for a mesh
     that was never tied to one. None when the reference it was drawn on has been deleted."""
@@ -135,7 +142,7 @@ def _snap_wanted(context):
     """Only while the reference is in view: Blender doesn't snap to what it doesn't show, so
     the verts would go to whatever else is there."""
     s = _settings(context)
-    obj = context.edit_object
+    obj = _edited(context)
     return bool(s is not None and s.live_conform and is_retopo(obj, s) and reference_of(obj, s).visible_get())
 
 
@@ -208,7 +215,7 @@ def _pass():
         if _other_modal_running(context) and not _topo_running(context):
             return 0.1  # a tool is still running (a G drag, an inset): wait for it to finish
         s = _settings(context)
-        obj = context.edit_object
+        obj = _edited(context)
         if (s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s)):
             return None
         _state["busy"] = True
@@ -243,7 +250,7 @@ def on_depsgraph(scene, depsgraph):
     context = bpy.context
     try:
         s = _settings(context)
-        obj = context.edit_object
+        obj = _edited(context)
         name = obj.name if obj is not None else None
         # entering Edit Mode on a mesh: note which verts already sit off the surface. With the
         # reference switched off that has to wait until it is back
@@ -266,7 +273,7 @@ def on_depsgraph(scene, depsgraph):
 
 def on_setting_changed(self, context):
     """Live Conform toggled: rebuild the baseline and switch Blender's snapping."""
-    obj = context.edit_object
+    obj = _edited(context)
     if self.live_conform and is_retopo(obj, self):
         _make_baseline(context, obj, self)
     _apply_snapping(context, _snap_wanted(context) and not _topo_running(context))
@@ -307,13 +314,13 @@ class OM3D_OT_conform_selected(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         s = _settings(context)
-        obj = context.edit_object
+        obj = _edited(context)
         return obj is not None and obj.type == "MESH" and s is not None \
             and reference_of(obj, s) not in (None, obj)
 
     def execute(self, context):
         s = _settings(context)
-        obj = context.edit_object
+        obj = _edited(context)
         ref = reference_of(obj, s)
         if surface.get(context, ref) is None:
             self.report({"WARNING"}, surface.problem(context, ref))
@@ -351,7 +358,7 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
 
     def execute(self, context):
         s = _settings(context)
-        obj = context.edit_object
+        obj = _edited(context)
         ref = reference_of(obj, s)
         if surface.get(context, ref) is None:
             self.report({"WARNING"}, surface.problem(context, ref))

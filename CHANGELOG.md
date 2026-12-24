@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Live Conform no longer prints an error for every change when a script or another tool opens a file and goes on working in it.
 - Lock Reference keeps track of the high poly when you rename it. Before, a renamed one stayed unselectable after you picked another reference. If you had made the high poly unselectable yourself, it now stays that way. In a file from an earlier version, click Lock Reference off and on once, or its high poly stays unselectable when you pick another one.
 - Starting Retopo Draw with a reference that's switched off in the Outliner (its monitor icon, or its collection) now tells you so. Before, it stopped with a Python error and left an empty retopo mesh and Edit Mode behind. Conform Selected and Bridge Selected tell you too, and Live Conform waits until the reference is back on.
 - Live Conform only turns on face snapping while the reference is visible. With the reference hidden, a vert you dragged could snap to whatever else was in view.
