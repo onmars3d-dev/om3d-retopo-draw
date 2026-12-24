@@ -152,12 +152,7 @@ class TopoQuadMixin:
         elif st == "DEL_DRAG":
             # any face under the cursor goes, even right next to an edge or vert
             self._project_all()
-            f = core.pick_face(self._near(self.settings.fill_radius), self.mouse)
-            if f is not None:
-                mw = self.obj.matrix_world
-                slack = max(((mw @ x.verts[0].co) - (mw @ x.verts[1].co)).length for x in f.edges) * 0.5
-                if not self._point_visible(mw @ f.calc_center_median(), slack):
-                    f = None
+            f = self._pick_visible_face(self._near(self.settings.fill_radius))
             self.draw_face = [self._to_world(v) for v in f.verts] if f is not None else None
             if f is not None:
                 core.delete_face_clean(self.bm, f)

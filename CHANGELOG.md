@@ -3,6 +3,7 @@
 ## Unreleased
 - Upgrading from 0.8.4 or older: turn that version off or uninstall it first. Blender sees it as a different add-on and keeps both. While the old one is on, this version waits and shows a button at the top of the OM3D tab that turns it off. Before, turning the old one off broke the new one until you restarted Blender. The Reference and settings saved in your files carry over.
 - In an orthographic view the tools no longer reach through the model. Before, Relax also moved verts on the far side, a dragged vert could merge with one behind it, and the mouse could grab verts you couldn't see.
+- On a mesh that goes all the way round the model, an edge or face on the far side no longer blocks the one in front of it. Hovering, dragging or deleting at such a spot did nothing.
 - Clicks in an orthographic view that you turned with the numpad no longer miss the model or land on its far side. Small props had it worst: on a 2 cm model it was up to one click in four.
 - Turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean.
 - The Retopo Overlay no longer slows the viewport down on a dense retopo mesh. With 22,472 faces in view, a redraw took about 92 ms while turning the view, 261 ms while moving any other object and 48 ms during playback. All three now take about 8 ms or less. The tint is only worked out again when the mesh itself changes.

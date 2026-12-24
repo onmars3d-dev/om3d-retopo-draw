@@ -116,22 +116,12 @@ def edges_near(proj, mouse, radius, open_only=False):
     return hits
 
 
-def pick_edge(proj, mouse, radius, open_only=False):
-    """Nearest edge (both verts projected) under the mouse. Returns (edge, t)."""
-    hits = edges_near(proj, mouse, radius, open_only)
-    return (hits[0][2], hits[0][1]) if hits else (None, 0.5)
-
-
-def pick_face(proj, mouse):
-    """Face whose projected outline contains the mouse."""
-    faces = {f for v in proj for f in v.link_faces}
-    for f in faces:
+def faces_under(proj, mouse):
+    """The faces whose projected outline contains the mouse. All their verts have to be projected."""
+    for f in {f for v in proj for f in v.link_faces}:
         poly = [proj.get(v) for v in f.verts]
-        if None in poly:
-            continue
-        if point_in_poly(mouse, poly):
-            return f
-    return None
+        if None not in poly and point_in_poly(mouse, poly):
+            yield f
 
 
 # ---------------------------------------------------------------- fill

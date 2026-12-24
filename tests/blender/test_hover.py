@@ -163,7 +163,8 @@ class HoverPicksTest(HoverCase):
                 self.session.move(xy, **KEYS[name])
                 near = self.visible_near(self.s.fill_radius)
                 reach = self.s.pick_radius * (2 if name == "ctrl" else 1)
-                want, _t = core.pick_edge(near, self.session.mouse, reach, open_only=name == "alt")
+                hits = core.edges_near(near, self.session.mouse, reach, open_only=name == "alt")
+                want = hits[0][2] if hits else None
                 if name == "ctrl":
                     ring = self.session.hover_ring  # the picked edge and the ones it cuts with it
                     got = min(ring[0], key=lambda e: self.distance(e, near)) if ring else None

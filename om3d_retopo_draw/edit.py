@@ -41,6 +41,14 @@ class TopoEditMixin:
         sc = self._screen(world)
         return sc is not None and self._visible(world, sc, slack)
 
+    def _pick_visible_face(self, near):
+        mw = self.obj.matrix_world
+        for f in core.faces_under(near, self.mouse):
+            slack = max(((mw @ e.verts[0].co) - (mw @ e.verts[1].co)).length for e in f.edges) * 0.5
+            if self._point_visible(mw @ f.calc_center_median(), slack):
+                return f
+        return None
+
     def _pick_any(self):
         """Visible vert under the mouse, else edge, else face. Returns (vert, edge, face)."""
         s = self.settings
@@ -48,23 +56,16 @@ class TopoEditMixin:
         near = self._near(s.pick_radius)
         v = next((v for v in sorted(near, key=lambda v: (near[v] - mouse).length) if sees(v)), None)
         wide = self._near(s.fill_radius)
-        e, t = core.pick_edge(wide, mouse, s.pick_radius)
-        if e is not None:
+        for _d, t, e in core.edges_near(wide, mouse, s.pick_radius):
             a, b = self._to_world(e.verts[0]), self._to_world(e.verts[1])
-            if not self._point_visible((a + b) * 0.5, (a - b).length * 0.5):
-                e = None
-        # the middle half of a short edge still grabs the edge, not its end vert
-        if e is not None and (v is None or 0.25 <= t <= 0.75):
-            return None, e, None
+            if self._point_visible((a + b) * 0.5, (a - b).length * 0.5):
+                # the middle half of a short edge still grabs the edge, not its end vert
+                if v is None or 0.25 <= t <= 0.75:
+                    return None, e, None
+                break
         if v is not None:
             return v, None, None
-        f = core.pick_face(wide, mouse)
-        if f is not None:
-            mw = self.obj.matrix_world
-            slack = max(((mw @ x.verts[0].co) - (mw @ x.verts[1].co)).length for x in f.edges) * 0.5
-            if self._point_visible(mw @ f.calc_center_median(), slack):
-                return None, None, f
-        return None, None, None
+        return None, None, self._pick_visible_face(wide)
 
     # ------------------------------------------------------------ edge / face drag
     def _start_multi_drag(self, verts, kind):

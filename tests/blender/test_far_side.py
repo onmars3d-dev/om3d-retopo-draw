@@ -85,6 +85,38 @@ class FarSideTest(unittest.TestCase):
             self.session.move(self.on_screen(v.co))
             self.assertEqual(self.session.hover_vert, v)
 
+    def test_a_hidden_face_does_not_block_the_one_in_front(self):
+        self.session.settings.pick_radius = 4  # so the edges around a face don't get in the way
+        for f in self.session.bm.faces:
+            middle = f.calc_center_median()
+            if self.depth(middle) < -0.5:
+                self.session.move(self.on_screen(middle))
+                self.assertEqual(self.session.hover_face, f)
+
+    def test_a_hidden_edge_does_not_block_the_one_in_front(self):
+        for e in self.session.bm.edges:
+            middle = (e.verts[0].co + e.verts[1].co) / 2
+            if self.depth(middle) < -0.5:
+                self.session.move(self.on_screen(middle))
+                self.assertEqual(self.session.hover_edge, e)
+
+    def test_dragging_to_delete_takes_the_faces_in_front(self):
+        front = {f for f in self.session.bm.faces if self.depth(f.calc_center_median()) < 0.0}
+        behind = len(self.session.bm.faces) - len(front)
+        row = sorted((f for f in front if abs(self.on_screen(f.calc_center_median())[1] - 31) < 5),
+                     key=lambda f: f.calc_center_median().x)[2:-2]
+        spots = [self.on_screen(f.calc_center_median()) for f in row]
+        self.assertGreater(len(row), 3)
+        edge = (row[0].verts[0].co + row[0].verts[1].co) / 2
+        self.session.move(self.on_screen(edge), ctrl=True, shift=True)
+        self.session.send("LEFTMOUSE", "PRESS", self.on_screen(edge), ctrl=True, shift=True)
+        for xy in spots[:1] + spots:  # the first move only starts the drag
+            self.session.move(xy, ctrl=True, shift=True)
+        self.session.send("LEFTMOUSE", "RELEASE", spots[-1], ctrl=True, shift=True)
+        self.assertFalse(any(f.is_valid for f in row))
+        left = [f for f in self.session.bm.faces if self.depth(f.calc_center_median()) > 0.0]
+        self.assertEqual(len(left), behind)
+
     def test_relax_leaves_the_far_side_alone(self):
         before = [v.co.copy() for v in self.far]
         front = [v.co.copy() for v in self.near]
