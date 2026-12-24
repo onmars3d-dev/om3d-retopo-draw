@@ -228,6 +228,64 @@ class FarSideHoleTest(HoverCase):
         self.assertTrue(all(v.co.y < 0 for v in hole))
 
 
+class HiddenTest(unittest.TestCase):
+    """Two faces next to each other in a grid of 4 x 3, hidden with H, and with them the edge in between.
+    Their verts are still there, those belong to the faces around them too."""
+
+    FACES, EDGE = ((-40, 5), (40, 5)), (0, 5)
+
+    def setUp(self):
+        s = scenes.reset()
+        s.reference = scenes.mesh("Wall", [(-3, 0, -3), (3, 0, -3), (3, 0, 3), (-3, 0, 3)], [(0, 1, 2, 3)])
+        retopo = scenes.mesh("Retopo", [(0.4 * i - 0.8, 0, 0.4 * j - 0.6) for j in range(4) for i in range(5)],
+                             [(a, a + 1, a + 6, a + 5) for j in range(3) for a in range(5 * j, 5 * j + 4)])
+        conform.tag(retopo, s.reference)
+        scenes.mode("EDIT")
+        bpy.ops.mesh.select_mode(type="FACE")
+        for f in bmesh.from_edit_mesh(retopo.data).faces:
+            f.select_set(f.calc_center_median().length < 0.3)
+        self.assertEqual(bpy.ops.mesh.hide(), {"FINISHED"})
+        self.session = scenes.Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+        self.assertEqual((sum(f.hide for f in self.session.bm.faces), sum(e.hide for e in self.session.bm.edges),
+                          sum(v.hide for v in self.session.bm.verts)), (2, 1, 0))
+        self.before = self.counts()
+
+    def tearDown(self):
+        self.session.stop()
+        scenes.mode("OBJECT")
+
+    def counts(self):
+        bm = self.session.bm
+        return len(bm.verts), len(bm.edges), len(bm.faces)
+
+    def test_the_mouse_does_not_find_them(self):
+        for xy in (*self.FACES, self.EDGE):
+            for name, keys in KEYS.items():
+                self.session.move(xy, **keys)
+                self.assertEqual((self.session.hover_face, self.session.hover_edge, self.session.hover_ring,
+                                  self.session.fill_quad, self.session.fill_hole), (None,) * 5, (name, xy))
+        self.session.move((-120, 5))
+        self.assertIsNotNone(self.session.hover_face)
+
+    def test_they_are_not_deleted(self):
+        for xy in (*self.FACES, self.EDGE):
+            self.session.click(xy, ctrl=True, shift=True)
+            self.assertEqual(self.counts(), self.before)
+
+    def test_a_dragged_dot_does_not_join_the_hidden_edge(self):
+        for end, joins in ((self.EDGE, False), ((-120, 38), True)):
+            self.session.click((200, 0))
+            self.assertEqual(self.counts()[0], self.before[0] + 1)
+            self.session.drag((200, 0), end)
+            loose = [v for v in self.session.bm.verts if not v.link_edges]
+            self.assertEqual(len(loose), 0 if joins else 1)
+            for v in loose:
+                self.session.bm.verts.remove(v)
+            self.session._commit()
+        self.assertEqual(self.counts()[0], self.before[0] + 1)
+
+
 class StripWeldTest(unittest.TestCase):
     def test_a_strip_that_ends_on_the_mesh_joins_it(self):
         s = scenes.reset()

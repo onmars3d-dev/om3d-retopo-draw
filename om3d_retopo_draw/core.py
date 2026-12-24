@@ -96,7 +96,7 @@ def pick_vert(proj, mouse, radius, exclude=()):
 
 def edges_near(proj, mouse, radius, open_only=False):
     """[(distance, t, edge)] for the edges within reach of the mouse, nearest first.
-    Both verts have to be projected."""
+    Both verts have to be projected. One hidden with H doesn't count, its verts can still be there."""
     seen = set()
     hits = []
     for v in proj:
@@ -104,7 +104,7 @@ def edges_near(proj, mouse, radius, open_only=False):
             if e in seen:
                 continue
             seen.add(e)
-            if open_only and not is_open_edge(e):
+            if e.hide or (open_only and not is_open_edge(e)):
                 continue
             a, b = proj.get(e.verts[0]), proj.get(e.verts[1])
             if a is None or b is None:
@@ -117,8 +117,9 @@ def edges_near(proj, mouse, radius, open_only=False):
 
 
 def faces_under(proj, mouse):
-    """The faces whose projected outline contains the mouse. All their verts have to be projected."""
-    for f in dict.fromkeys(f for v in proj for f in v.link_faces):
+    """The faces whose projected outline contains the mouse. All their verts have to be projected.
+    One hidden with H doesn't count."""
+    for f in dict.fromkeys(f for v in proj for f in v.link_faces if not f.hide):
         poly = [proj.get(v) for v in f.verts]
         if None not in poly and point_in_poly(mouse, poly):
             yield f

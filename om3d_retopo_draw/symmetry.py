@@ -96,7 +96,7 @@ class TopoSymmetryMixin:
         if self.settings.snap_edges:
             for e in self.bm.edges:
                 a, b = e.verts
-                if a in verts and b in verts:
+                if a in verts and b in verts and not e.hide:
                     edges.append((e, verts[a], verts[b]))
         self.snap_verts = verts
         self.snap_edges = edges
