@@ -31,6 +31,7 @@ _state = {
     "baseline_ref": {},  # object name -> session_uid of the reference with that surface
     "edit_obj": None,    # name of the object in Edit Mode at the last update
     "snap_saved": {},    # scene uid -> the user's own snapping settings there, restored when conform lets go
+    "running": {},       # operator that is running -> when it showed up, see _tool_at_work
     "busy": False,
 }
 
@@ -51,14 +52,15 @@ def _topo_running(context):
     return bool(getattr(context.window_manager, "om3d_topo_running", False))
 
 
-def _other_modal_running(context):
-    for win in context.window_manager.windows:
-        try:
-            if len(win.modal_operators):
-                return True
-        except Exception:
-            pass
-    return False
+def _tool_at_work(context):
+    """Is a tool of Blender or of another add-on busy with the mesh (a G drag, an inset)? Not every operator
+    that runs is one: the one of an add-on that shows your keys on screen runs all the time, and only
+    listens. A tool showed up in Edit Mode, and nothing else has finished since."""
+    wm, obj = context.window_manager, _edited(context)
+    now = (obj.name if obj is not None else None, wm.operators[-1].as_pointer() if wm.operators else 0)
+    seen, running = _state["running"], [op.as_pointer() for win in wm.windows for op in win.modal_operators]
+    _state["running"] = {op: seen.get(op, now) for op in running}
+    return now in _state["running"].values()
 
 
 def _key(co):
@@ -211,8 +213,8 @@ def _after_undo(scene, _depsgraph=None):
 def _pass():
     context = bpy.context
     try:
-        if _other_modal_running(context) and not _topo_running(context):
-            return 0.1  # a tool is still running (a G drag, an inset): wait for it to finish
+        if _tool_at_work(context) and not _topo_running(context):
+            return 0.1  # wait for it to finish
         s = _settings(context)
         obj = _edited(context)
         if (s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s)):
@@ -249,6 +251,7 @@ def on_depsgraph(scene, depsgraph):
         return
     context = bpy.context
     try:
+        _tool_at_work(context)  # so it knows when each operator showed up
         ties.watch()
         s = _settings(context)
         obj = _edited(context)
@@ -284,6 +287,7 @@ def reset_state():
     """A new file was loaded: nothing remembered about the old one applies any more."""
     _state["baseline"], _state["baseline_ref"] = {}, {}
     _state["edit_obj"] = None
+    _state["running"] = {}
     _state["snap_saved"] = {}   # the new file's own stored copies (if any) are picked up later
     _state["busy"] = False
     surface.forget()

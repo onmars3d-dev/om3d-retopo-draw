@@ -79,6 +79,43 @@ class SwitchedOffTest(ConformCase):
         self.assertEqual([tuple(v.co) for v in self.verts()], [(0, -1, 0), (0, 0, 1.5)])
 
 
+class OtherOperatorsTest(ConformCase):
+    """Live Conform waits for a tool that's at work on the mesh. An add-on that shows your keys on screen
+    keeps an operator running all the time too, but that one only listens."""
+
+    def drag_first_vert(self):
+        """G with one of Blender's tools, 0.3 m off the surface, and the check that comes after it.
+        Returns where the vert is then."""
+        for i, v in enumerate(self.verts()):
+            v.select = i == 0
+        bpy.ops.transform.translate("EXEC_DEFAULT", True, value=(0, -0.3, 0))
+        bpy.context.view_layer.update()
+        self.assertTrue(bpy.app.timers.is_registered(conform._pass))
+        conform._pass()
+        return self.verts()[0].co.y
+
+    def test_an_operator_that_only_listens_does_not_switch_it_off(self):
+        for start in ("in Object Mode", "in Edit Mode"):
+            with self.subTest(start):
+                self.tearDown()
+                self.setUp()
+                if start == "in Object Mode":
+                    scenes.run_operator()
+                self.enter_edit_mode()
+                if start == "in Edit Mode":
+                    scenes.run_operator()
+                    self.drag_first_vert()
+                self.assertAlmostEqual(self.drag_first_vert(), -1.0, delta=0.02)
+                self.assertAlmostEqual(self.verts()[1].co.z, 1.5, places=5)
+
+    def test_it_waits_for_a_tool_that_is_at_work(self):
+        self.enter_edit_mode()
+        scenes.run_operator()
+        self.assertAlmostEqual(self.pull_first_vert(-1.3), -1.3, places=5)
+        self.assertAlmostEqual(self.pull_first_vert(-1.4), -1.4, places=5)
+        self.assertEqual(conform._pass(), 0.1)   # it looks again after that time
+
+
 class SnappingWhileDraggingTest(ConformCase):
     """Blender only snaps to what it shows. With the reference hidden, forced snapping would
     put the vert on whatever else is in view."""

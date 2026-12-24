@@ -65,6 +65,24 @@ def mesh(name, verts, faces=()):
     return activate(obj)
 
 
+class RETOPO_TEST_OT_running(bpy.types.Operator):
+    """An operator that runs on once it is started, like the one of an add-on that shows your keys"""
+    bl_idname = "retopo_test.running"
+    bl_label = "Running"
+
+    def execute(self, context):
+        context.window_manager.modal_handler_add(self)
+        return {"RUNNING_MODAL"}
+
+
+def run_operator():
+    """An operator of another add-on starts, and is still running at the end of the test. reset() ends it."""
+    if not hasattr(bpy.types, "RETOPO_TEST_OT_running"):
+        bpy.utils.register_class(RETOPO_TEST_OT_running)
+    bpy.ops.retopo_test.running()
+    assert [op.bl_idname for op in bpy.context.window.modal_operators][:1] == ["RETOPO_TEST_OT_running"]
+
+
 class Context:
     """bpy.context, with some members replaced."""
 

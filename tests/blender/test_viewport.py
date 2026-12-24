@@ -118,13 +118,20 @@ class StatusBarTest(ViewportCase):
         self.session.start()
         self.texts.clear()
         self.assertEqual(self.session.send("R", "PRESS", (0, 0), ctrl=True), {"PASS_THROUGH"})
-        self.session.ctx.window.modal_operators = [types.SimpleNamespace(bl_idname="MESH_OT_loopcut_slide")]
         self.session.send("TIMER", "NOTHING", (0, 0))
-        self.assertEqual(self.texts, [])     # the tool shows its own keys
-        self.session.ctx.window.modal_operators = []
+        self.assertEqual(self.texts, [])     # the tool shows its own keys, and keeps the mouse moves until it's done
         self.session.move((10, 0))
         self.assertEqual(len(self.texts), 1)
         self.assertIn("LMB: dot / move", self.texts[0])
+
+    def test_it_shows_next_to_an_add_on_that_shows_your_keys(self):
+        self.session.ctx.window = bpy.context.window
+        scenes.run_operator()
+        self.session.start()
+        self.assertEqual(len(self.texts), 1)
+        self.session.send("R", "PRESS", (0, 0), ctrl=True)
+        self.session.move((10, 0))
+        self.assertEqual(len(self.texts), 2)
 
     def test_moving_the_mouse_does_not_write_it_again(self):
         self.session.start()

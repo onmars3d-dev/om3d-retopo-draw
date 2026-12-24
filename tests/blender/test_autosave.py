@@ -96,11 +96,20 @@ class AutosaveTest(unittest.TestCase):
             self.assertTrue(f.read().endswith(b"their work"))
         self.assertEqual(len(self.copies()), 2, self.copies())
 
-    def test_nothing_is_written_during_another_tool_or_a_drag(self):
-        self.session.ctx.window.modal_operators = [type("Op", (), {"bl_idname": "MESH_OT_knife_tool"})]
+    def test_an_add_on_that_shows_your_keys_does_not_keep_the_copy_away(self):
+        self.session.ctx.window = bpy.context.window
+        scenes.run_operator()
         self.wait(70)
+        self.assertEqual(len(self.copies()), 1)
+
+    def test_nothing_is_written_during_another_tool_or_a_drag(self):
+        """One of Blender's tools keeps the mouse moves to itself until it's done. The knife lets the wheel and
+        the middle mouse button through, and a timer can come along with every tool."""
+        self.session.autosaved_at -= 70
+        for kind, value in (("WHEELUPMOUSE", "PRESS"), ("MIDDLEMOUSE", "PRESS"), ("TIMER", "NOTHING"),
+                            ("TIMER_REPORT", "NOTHING")):
+            self.session.send(kind, value, (0, 0))
         self.assertEqual(self.copies(), [])
-        self.session.ctx.window.modal_operators = []
         self.session.send("LEFTMOUSE", "PRESS", (0, 0))
         self.wait(70)
         self.assertEqual(self.copies(), [])

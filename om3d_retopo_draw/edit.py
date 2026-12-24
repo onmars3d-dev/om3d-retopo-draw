@@ -196,14 +196,7 @@ class TopoEditMixin:
             if d is None or d > self._surf_eps:
                 self._exempt.add(self._surface_key(v))
 
-    def _other_modal_running(self, context):
-        try:
-            ops = context.window.modal_operators
-        except Exception:
-            return False
-        return any(op.bl_idname not in {"OM3D_OT_retopo_draw", "om3d.retopo_draw"} for op in ops)
-
-    def _check_foreign(self, context):
+    def _check_foreign(self):
         """Snap verts that another tool (knife, loop cut, grab...) left off the surface."""
         # Our own actions keep every vert on the surface, so a pass after them finds
         # nothing to move; only verts made or moved by other tools get snapped.
@@ -212,8 +205,6 @@ class TopoEditMixin:
         if not self.settings.snap_foreign:
             draw.EXTERNAL[0] = False
             return
-        if self._other_modal_running(context):
-            return  # wait until that tool is finished
         draw.EXTERNAL[0] = False
         mw = self.obj.matrix_world
         inv = mw.inverted_safe()
