@@ -29,6 +29,15 @@ def _move_to(obj, mod, index):
         pass
 
 
+def point_to(obj, ref):
+    """Let the Mirror and the Offset that the mesh has work with this reference."""
+    m, o = obj.modifiers.get(MIRROR), obj.modifiers.get(OFFSET)
+    if m is not None:
+        m.mirror_object, m.merge_threshold = ref, surface.mirror_merge_threshold(ref)
+    if o is not None:
+        o.target = ref
+
+
 def sync(context, obj=None):
     """Make the retopo object's modifier stack match the Retopo Draw settings."""
     s = context.scene.om3d_topo
@@ -43,10 +52,8 @@ def sync(context, obj=None):
             m = obj.modifiers.new(MIRROR, "MIRROR")
         m.use_axis = [s.mirror_axis == a for a in "XYZ"]
         m.use_bisect_axis = (False, False, False)
-        m.mirror_object = ref
         m.use_clip = True
         m.use_mirror_merge = True
-        m.merge_threshold = surface.mirror_merge_threshold(ref)
         m.show_in_editmode = True
         m.show_on_cage = False
         _move_to(obj, m, 0)
@@ -57,7 +64,6 @@ def sync(context, obj=None):
     if s.surface_offset > 0.0 and ref is not None:
         if o is None:
             o = obj.modifiers.new(OFFSET, "SHRINKWRAP")
-        o.target = ref
         o.wrap_method = "NEAREST_SURFACEPOINT"
         o.wrap_mode = "ABOVE_SURFACE"
         o.offset = s.surface_offset
@@ -66,6 +72,8 @@ def sync(context, obj=None):
         _move_to(obj, o, len(obj.modifiers) - 1)  # after the mirror
     elif o is not None:
         obj.modifiers.remove(o)
+    if ref is not None:
+        point_to(obj, ref)
 
 
 def on_setting_changed(self, context):

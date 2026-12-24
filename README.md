@@ -70,6 +70,8 @@ You can hide the reference with H and verts still land on it. If you switch it o
 
 Each retopo mesh remembers the reference it was drawn on, so a scene can hold several (a body and boots, say) and every mesh stays on its own. To move a mesh to another reference, set Reference and start Retopo Draw on that mesh again.
 
+If you delete a high poly and import a new version of it, pick the new one as Reference. The retopo mesh goes by that one from then on, and Conform Selected brings its verts over.
+
 ## Recovery copy
 
 Blender pauses its autosave while a tool like Retopo Draw is running, so the add-on keeps its own recovery copy while you draw. It follows Blender's Auto Save preference: same switch, same interval, same temp folder (Preferences > Save & Load, and File Paths > Temporary Files). The copy is named after your file, for example `body_12345_retopo_autosave_1.blend`, and each new one replaces the last. Your own file is never written to.

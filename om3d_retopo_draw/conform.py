@@ -15,6 +15,7 @@ import bmesh
 import json
 
 import bpy
+from . import mods
 from . import surface
 from . import ties
 
@@ -284,6 +285,13 @@ def unregister():
 
 
 # ---------------------------------------------------------------- operators
+def _tie(context, obj, ref):
+    """From now on the mesh belongs to this reference, and so do its Mirror and Offset."""
+    if ties.own_reference(obj, context.scene) != ref:
+        tag(obj, ref)
+        mods.point_to(obj, ref)
+
+
 class OM3D_OT_conform_selected(bpy.types.Operator):
     """Snap the selected verts, edges or faces onto the reference surface"""
     bl_idname = "om3d.conform_selected"
@@ -304,12 +312,12 @@ class OM3D_OT_conform_selected(bpy.types.Operator):
         if surface.get(context, ref) is None:
             self.report({"WARNING"}, surface.problem(context, ref))
             return {"CANCELLED"}
-        tag(obj, ref)
         bm = bmesh.from_edit_mesh(obj.data)
         verts = [v for v in bm.verts if v.select]
         if not verts:
             self.report({"WARNING"}, "Nothing selected")
             return {"CANCELLED"}
+        _tie(context, obj, ref)
         _state["busy"] = True
         try:
             n = conform_verts(context, obj, verts, s)
@@ -342,7 +350,6 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
         if surface.get(context, ref) is None:
             self.report({"WARNING"}, surface.problem(context, ref))
             return {"CANCELLED"}
-        tag(obj, ref)
         bm = bmesh.from_edit_mesh(obj.data)
         before = {_key(v.co) for v in bm.verts}  # element refs don't survive the bridge op
         _state["busy"] = True
@@ -353,6 +360,7 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
             except RuntimeError as e:
                 self.report({"WARNING"}, str(e).strip().splitlines()[-1])
                 return {"CANCELLED"}
+            _tie(context, obj, ref)
             bm = bmesh.from_edit_mesh(obj.data)
             new = [v for v in bm.verts if _key(v.co) not in before]
             n = conform_verts(context, obj, new, s)

@@ -181,8 +181,10 @@ def _key(ref):
 
 def get(context, ref, fresh=False):
     """The Surface for this reference. It is rebuilt when the reference is replaced or
-    moved, when forget() was called, or when fresh is True. None when Blender has no mesh for
-    the reference because it is switched off (hidden with H is fine): see problem()."""
+    moved, when forget() was called, or when fresh is True. None when the reference was deleted, or
+    when Blender has no mesh for it because it is switched off (hidden with H is fine): see problem()."""
+    if ref.name not in context.scene.objects:
+        return None  # the panel can still hold a deleted one
     key = _key(ref)
     if fresh or _cache["surface"] is None or _cache["key"] != key:
         try:

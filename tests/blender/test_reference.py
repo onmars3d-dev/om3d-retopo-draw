@@ -148,12 +148,6 @@ class TwoReferencesTest(TwoReferencesCase):
         before, after = self.nudge((0.02, 0, 0.02))
         self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
 
-    def test_a_mesh_whose_reference_was_deleted_is_left_alone(self):
-        self.s.reference = self.boots
-        bpy.data.objects.remove(self.body)
-        before, after = self.nudge((0.02, 0, 0.02))
-        self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
-
 
 class ReferenceByNameTest(TwoReferencesCase):
     """The mesh keeps the name of its reference, not the object: Blender would take the high poly
@@ -227,6 +221,14 @@ class ReferenceByNameTest(TwoReferencesCase):
         self.retopo.name = "Body"
         self.assertNotEqual(self.reference(), self.retopo)
 
+    def test_a_reference_that_was_joined_into_the_one_in_the_panel(self):
+        self.s.lock_reference = False
+        scenes.activate(self.boots)
+        self.body.select_set(True)
+        bpy.ops.object.join()
+        self.assertEqual([o.name for o in bpy.context.scene.objects], ["Boots", "Body_retopo"])
+        self.assertEqual(self.reference(), self.boots)
+
     def test_an_object_kept_by_a_build_from_before_this_is_no_problem(self):
         self.retopo[REF_KEY] = self.body
         printed = io.StringIO()
@@ -238,6 +240,83 @@ class ReferenceByNameTest(TwoReferencesCase):
             self.save_and_open()
             self.assertEqual(self.reference(), self.s.reference)
         self.assertEqual(printed.getvalue(), "")
+
+
+class ReferenceReplacedTest(TwoReferencesCase):
+    """The body's high poly was deleted, and a new version of it (bigger here) was imported and picked."""
+
+    def setUp(self):
+        super().setUp()
+        self.s.mirror = True
+        self.s.surface_offset = 0.01
+        self.delete(self.body)
+        self.new = scenes.sphere("Body, version 2", radius=1.2)
+
+    def select_all(self):
+        for v in self.edit().verts:
+            v.select = True
+
+    def radii(self):
+        return [round(v.co.length, 1) for v in bmesh.from_edit_mesh(self.retopo.data).verts]
+
+    def check_tied_to(self, ref):
+        """The panel shows another one now, so what is found is the mesh's own."""
+        self.s.reference = self.boots
+        self.assertEqual(conform.reference_of(self.retopo, self.s), ref)
+        self.assertEqual(self.retopo.modifiers[mods.MIRROR].mirror_object, ref)
+        self.assertEqual(self.retopo.modifiers[mods.OFFSET].target, ref)
+
+    def test_live_conform_goes_by_the_panel(self):
+        self.s.reference = self.new
+        _before, after = self.nudge((0.02, 0, 0.02))
+        self.assertAlmostEqual(after.length, 1.2, delta=0.02)
+        self.assertEqual(self.radii()[1:], [1.0, 1.0, 1.0])  # not touched, so left where they are
+
+    def test_conform_selected_moves_the_mesh_to_the_new_one_for_good(self):
+        self.s.reference = self.new
+        self.select_all()
+        self.assertEqual(bpy.ops.om3d.conform_selected(), {"FINISHED"})
+        self.assertEqual(self.radii(), [1.2, 1.2, 1.2, 1.2])
+        self.check_tied_to(self.new)
+
+    def test_bridge_selected_does_the_same(self):
+        self.s.reference = self.new
+        bm = self.edit()
+        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=0.1)
+        for v in bm.verts:
+            v.select = True
+        bmesh.update_edit_mesh(self.retopo.data)
+        bpy.ops.om3d.bridge_conform()
+        self.check_tied_to(self.new)
+
+    def test_conform_selected_with_nothing_selected_changes_nothing(self):
+        self.s.reference = self.new
+        before = dict(self.retopo.items()), self.retopo.modifiers[mods.MIRROR].mirror_object
+        for v in self.edit().verts:
+            v.select = False
+        self.assertEqual(bpy.ops.om3d.conform_selected(), {"CANCELLED"})
+        self.assertEqual((dict(self.retopo.items()), self.retopo.modifiers[mods.MIRROR].mirror_object), before)
+
+    def test_retopo_draw_goes_on_with_the_mesh(self):
+        self.s.reference = self.new
+        scenes.activate(self.retopo)
+        self.draw_on_active()
+        self.assertEqual(bpy.context.object, self.retopo)
+        self.check_tied_to(self.new)
+
+    def test_picking_the_new_one_changes_nothing_on_the_mesh_yet(self):
+        scenes.activate(self.retopo)
+        self.s.reference = self.boots
+        self.assertNotEqual(self.retopo.modifiers[mods.MIRROR].mirror_object, self.boots)
+        self.assertNotEqual(self.retopo.modifiers[mods.OFFSET].target, self.boots)
+
+    def test_a_panel_that_still_shows_the_deleted_one(self):
+        self.assertEqual(self.s.reference, bpy.data.objects["Body"])
+        before, after = self.nudge((0.02, 0, 0.02))
+        self.assertLess((after - before - Vector((0.02, 0, 0.02))).length, 1e-6)
+        self.select_all()
+        self.assertEqual(bpy.ops.om3d.conform_selected(), {"CANCELLED"})  # with a message
+        self.assertLess(((after - self.edit().verts[0].co)).length, 1e-6)
 
 
 class NoReferenceOfItsOwnTest(unittest.TestCase):

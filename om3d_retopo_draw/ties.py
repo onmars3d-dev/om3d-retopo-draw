@@ -29,11 +29,10 @@ def own_reference(obj, scene):
 
 
 def reference_of(obj, s):
-    """The mesh this retopo mesh was drawn on. The panel's Reference only counts for a mesh
-    that was never tied to one. None when the reference it was drawn on has been deleted."""
-    if isinstance(obj.get(REF_KEY), str):
-        return own_reference(obj, s.id_data)
-    return s.reference
+    """The mesh this retopo mesh was drawn on. The panel's Reference only counts for a mesh that was
+    never tied to one, or whose own reference isn't in the scene any more: deleted, replaced by a new
+    version, joined into another part."""
+    return own_reference(obj, s.id_data) or s.reference
 
 
 def is_retopo(obj, s):
