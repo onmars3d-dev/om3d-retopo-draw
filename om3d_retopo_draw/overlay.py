@@ -310,8 +310,9 @@ def _after_save(*_file):
 
 
 @bpy.app.handlers.persistent
-def _before_load(*_file):
-    """Blender keeps these viewports when Load UI is off."""
+def _give_back(*_file):
+    """Before another file is opened, because Blender keeps these viewports when Load UI is off. And
+    before Blender quits, because it saves the file for Recover Last Session then."""
     _restore_all()
 
 
@@ -349,9 +350,9 @@ def on_setting_changed(self, context):
                 area.tag_redraw()
 
 
-FILE_HANDLERS = [("save_pre", _before_save), ("save_post", _after_save), ("load_pre", _before_load)]
-if hasattr(bpy.app.handlers, "save_post_fail"):  # not in every version
-    FILE_HANDLERS.append(("save_post_fail", _after_save))
+FILE_HANDLERS = [("save_pre", _before_save), ("save_post", _after_save), ("save_post_fail", _after_save),
+                 ("load_pre", _give_back), ("exit_pre", _give_back)]
+FILE_HANDLERS = [(name, f) for name, f in FILE_HANDLERS if hasattr(bpy.app.handlers, name)]  # old versions lack some
 
 
 def register():

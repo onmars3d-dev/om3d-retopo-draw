@@ -491,3 +491,10 @@ class ArtistsOwnValueTest(OverlayCase):
         bpy.data.libraries.write(self.path, {bpy.context.scene})
         bpy.ops.wm.open_mainfile(filepath=self.path, load_ui=False)
         self.assertEqual(self.shown(), self.OWN)
+
+    @unittest.skipUnless(hasattr(bpy.app.handlers, "exit_pre"), "this version doesn't tell when it quits")
+    def test_when_blender_quits(self):
+        """After this it writes the file for File > Recover > Last Session."""
+        for handler in list(bpy.app.handlers.exit_pre):
+            handler(True, None)
+        self.assertEqual(self.shown(), self.OWN)
