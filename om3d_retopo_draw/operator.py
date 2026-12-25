@@ -149,6 +149,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return {"CANCELLED"}
 
         self.area = context.area
+        self.space = self.area.spaces.active
         self.region = next(r for r in self.area.regions if r.type == "WINDOW")
         self.rv3d = self.region.data
         self.settings = settings
@@ -760,6 +761,16 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self._commit()
 
     # ------------------------------------------------------------ modal
+    def _viewport_there(self, context):
+        """Is the viewport still on screen? Maximizing it (Ctrl+Space) and going back puts all that's in
+        it in another area, so then the session moves along."""
+        for a in context.screen.areas:
+            if a.type == "VIEW_3D" and (a == self.area or a.spaces.active == self.space):
+                if a != self.area:
+                    self.area, self.keys_shown = a, None  # Blender emptied the status bar
+                return True
+        return False
+
     def _in_viewport(self, event):
         """Is the mouse on the drawing, and not on one of Blender's panels or its navigation gizmo?
         Only asked between two actions, so the session also moves on to the view the mouse is in:
@@ -807,12 +818,11 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     def _modal(self, context, event):
         wm = context.window_manager
+        if not self._viewport_there(context):
+            self.report({"INFO"}, "Retopo Draw has ended: its viewport isn't on screen any more")
+            return self._finish(context)
         try:
-            # the area first: after a workspace switch it is on another screen, and after the
-            # viewport was closed nothing else about it can be read
-            alive = (any(a == self.area for a in context.screen.areas)
-                     and self.obj.mode == "EDIT" and wm.om3d_topo_running
-                     and self.area.type == "VIEW_3D"
+            alive = (self.obj.mode == "EDIT" and wm.om3d_topo_running
                      and context.view_layer.objects.active == self.obj)
         except ReferenceError:
             alive = False

@@ -41,6 +41,7 @@ class ViewportGoneTest(SessionCase):
         self.assertEqual(result, {"FINISHED"})
         self.assertFalse(self.session.ctx.window_manager.om3d_topo_running)
         self.assertEqual(len(self.session.bm.verts), 1)
+        self.assertIn("ended", "".join(self.session.reports))
 
     def test_the_status_bar_text_is_removed_from_the_workspace_the_mode_started_in(self):
         texts = {}
@@ -54,6 +55,58 @@ class ViewportGoneTest(SessionCase):
         self.session.ctx.screen = types.SimpleNamespace(areas=[])
         self.session.move((0, 0))
         self.assertIsNone(texts["Layout"])
+
+
+class MaximizedTest(SessionCase):
+    """Ctrl+Space. All that is in the viewport moves to another area then, on a screen of its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.window = bpy.context.window_manager.windows[0]
+        # the mode starts in Blender's own viewport and stays in it, on the real screen
+        self.session.view.spaces.active = self.viewport().spaces.active
+        self.session.start()
+        del self.session.ctx.screen
+
+    def tearDown(self):
+        if self.window.screen.show_fullscreen:
+            self.toggle()
+        with bpy.context.temp_override(window=self.window):
+            super().tearDown()
+
+    def viewport(self):
+        return next(a for a in self.window.screen.areas if a.type == "VIEW_3D")
+
+    def move(self):
+        """Move the mouse, somewhere outside: without a real window there's no view in the viewport."""
+        with bpy.context.temp_override(window=self.window):
+            return self.session.move((9000, 0))
+
+    def toggle(self):
+        area = self.viewport()
+        with bpy.context.temp_override(window=self.window, area=area, region=area.regions[-1]):
+            self.assertEqual(bpy.ops.screen.screen_full_area(), {"FINISHED"})
+
+    def test_the_mode_goes_on_in_it_and_after_it(self):
+        area = self.viewport()
+        for maximized in (True, False):
+            with self.subTest(maximized=maximized):
+                texts = []      # Blender empties the status bar
+                self.session.workspace = types.SimpleNamespace(status_text_set=texts.append)
+                self.toggle()
+                self.assertEqual(self.window.screen.show_fullscreen, maximized)
+                self.assertEqual(self.viewport() != area, maximized)
+                self.assertEqual(self.move(), {"PASS_THROUGH"})
+                self.assertTrue(bpy.context.window_manager.om3d_topo_running)
+                self.assertEqual(self.session.area, self.viewport())
+                self.assertEqual(len(texts), 1)
+
+    def test_another_viewport_does_not_take_over(self):
+        gone = self.viewport()
+        other = next(a for a in self.window.screen.areas if a != gone)
+        gone.type, other.type = "IMAGE_EDITOR", "VIEW_3D"
+        self.assertEqual(self.move(), {"FINISHED"})
+        self.assertIn("ended", "".join(self.session.reports))
 
 
 class ClearDotsTest(unittest.TestCase):
