@@ -225,8 +225,15 @@ class TopoEditMixin:
 
     def _surface_guard_init(self):
         self._surf_eps = self.surface.guard_eps
+        self._pulled = set()  # places we took a vert back from. Blender's undo steps can still have it there
+        self._exempt_what_is_off()
+
+    def _exempt_what_is_off(self):
+        """Leave the verts alone that are off the surface now: when the mode starts, and when the option is
+        switched on."""
+        self._keeping = self.settings.snap_foreign
+        self._undone = False
         draw.EXTERNAL[0] = False
-        # verts already off the surface when the mode starts are left alone
         self._exempt = set()
         for v in self.bm.verts:
             d = self._surface_dist(v)
@@ -235,14 +242,17 @@ class TopoEditMixin:
 
     def _check_foreign(self):
         """Snap verts that another tool (knife, loop cut, grab...) left off the surface."""
+        if self.settings.snap_foreign and not self._keeping:
+            self._exempt_what_is_off()
+        self._keeping = self.settings.snap_foreign
         # Our own actions keep every vert on the surface, so a pass after them finds
         # nothing to move; only verts made or moved by other tools get snapped.
         if not draw.EXTERNAL[0]:
             return
-        if not self.settings.snap_foreign:
-            draw.EXTERNAL[0] = False
-            return
         draw.EXTERNAL[0] = False
+        undone, self._undone = self._undone, False
+        if not self._keeping:
+            return
         mw = self.obj.matrix_world
         inv = mw.inverted_safe()
         moved = 0
@@ -252,8 +262,12 @@ class TopoEditMixin:
             loc, d = self.surface.nearest(mw @ v.co)
             if loc is None or d <= self._surf_eps:
                 continue
-            if self._surface_key(v) in self._exempt:
+            key = self._surface_key(v)
+            if undone and key not in self._pulled:
+                self._exempt.add(key)  # Ctrl+Z went back to something that was left off the surface
+            if key in self._exempt:
                 continue
+            self._pulled.add(key)
             on_seam = self._mirror_on() and abs(self._plane_coord(mw @ v.co)) <= self._plane_eps
             v.co = inv @ loc
             if on_seam:

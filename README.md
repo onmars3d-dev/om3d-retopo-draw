@@ -87,7 +87,7 @@ After a crash, open the copy from the temp folder and use Save As to put it back
 - **Surface Offset** pushes the retopo mesh slightly off the surface. Mirror and Surface Offset stay with the mesh they were made for: start Retopo Draw on a mesh again and the panel shows what that one has. A new mesh gets what the panel says.
 - **Snap to Edges** lets dragged verts snap onto nearby edges as well as verts.
 - **Live Conform** keeps Edit Mode tools on the surface.
-- **Display:** face and edge color and opacity, Retopo Overlay (the same look outside the mode, also a button in the viewport header), Backface Culling and Keep Verts on Surface.
+- **Display:** face and edge color and opacity, Retopo Overlay (the same look outside the mode, also a button in the viewport header), Backface Culling and Keep Verts on Surface (what Blender's own tools make in the mode snaps back onto the reference; switch it off to build the inside of a mouth, say, and that part stays when you switch it on again).
 - **Sizes and Relax:** strip width, pick, fill and weld radius, relax radius and strength.
 
 ## Known limitations

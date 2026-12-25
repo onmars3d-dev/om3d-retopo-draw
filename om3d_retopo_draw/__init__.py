@@ -66,7 +66,8 @@ class OM3D_RetopoSettings(bpy.types.PropertyGroup):
     snap_foreign: bpy.props.BoolProperty(
         name="Keep Verts on Surface", default=True,
         description="Verts made or moved by other tools while Retopo Draw is on "
-                    "(knife, loop cut, grab...) snap onto the reference")
+                    "(knife, loop cut, grab...) snap onto the reference. What is off "
+                    "the surface when you switch this on stays there")
     pick_radius: bpy.props.IntProperty(
         name="Pick Radius", default=14, min=4, max=60, subtype="PIXEL",
         description="How close the cursor has to be to grab a vert or edge")
