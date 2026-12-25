@@ -196,6 +196,43 @@ def _rect_lines(x0, y0, x1, y1):
     return [(x, y, 0.0) for x, y in pts]
 
 
+def _draw_label(hint, scale, left, right, top):
+    """The name of the mode, and under it what a click does here. Both follow Blender's Resolution Scale,
+    as long as they leave the navigation gizmo free. A hint that's too long gets smaller by itself."""
+    font, title = 0, "RETOPO DRAW MODE"
+    room = right - left - 236 * scale  # on both sides 100 for the gizmo and 18 for the box
+
+    def fitted(text, size, scale):
+        """(font size, width) of a text, never smaller than at scale 1"""
+        blf.size(font, size)
+        size *= min(scale, max(room / max(blf.dimensions(font, text)[0], 1.0), 1.0))
+        blf.size(font, size)
+        return size, blf.dimensions(font, text)[0]
+
+    title_size, title_width = fitted(title, 18, scale)
+    scale = title_size / 18
+    hint_size, hint_width = fitted(hint, 12, scale)
+    cx, y = (left + right) * 0.5, top - 34 * scale
+    # dark box behind the label so it reads on any background
+    half = max(title_width, hint_width) * 0.5 + 18 * scale
+    x0, x1 = cx - half, cx + half
+    y0, y1 = y - (28 if hint else 6) * scale, y + 24 * scale
+    _tris([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y0, 0), (x1, y1, 0), (x0, y1, 0)], (0.03, 0.08, 0.15, 0.75))
+
+    blf.enable(font, blf.SHADOW)
+    blf.shadow(font, 3, 0.0, 0.0, 0.0, 0.8)
+    blf.size(font, title_size)
+    blf.color(font, *MODE_BLUE, 1.0)
+    blf.position(font, cx - title_width * 0.5, y, 0)
+    blf.draw(font, title)
+    if hint:
+        blf.size(font, hint_size)
+        blf.color(font, 1.0, 1.0, 1.0, 0.9)
+        blf.position(font, cx - hint_width * 0.5, y - 20 * scale, 0)
+        blf.draw(font, hint)
+    blf.disable(font, blf.SHADOW)
+
+
 def _draw_px(op):
     ctx = bpy.context
     if ctx.area != op.area or ctx.region != op.region:
@@ -216,33 +253,7 @@ def _draw_px(op):
     sh.uniform_float("color", (*MODE_BLUE, 0.9))
     batch.draw(sh)
 
-    # label
-    font = 0
-    blf.size(font, 18)
-    blf.enable(font, blf.SHADOW)
-    blf.shadow(font, 3, 0.0, 0.0, 0.0, 0.8)
-    title = "RETOPO DRAW MODE"
-    tw, th = blf.dimensions(font, title)
-    cx = (x0 + x1) * 0.5
-    y = top - 34
-    # dark pill behind the label so it reads on any background
-    bw = max(tw, blf.dimensions(font, op.hint)[0] * 0.7 if op.hint else 0) + 36
-    bh = 54 if op.hint else 32
-    bx0, bx1 = cx - bw * 0.5, cx + bw * 0.5
-    by0, by1 = y - (bh - 26), y + 24
-    _tris([(bx0, by0, 0), (bx1, by0, 0), (bx1, by1, 0), (bx0, by0, 0), (bx1, by1, 0), (bx0, by1, 0)],
-          (0.03, 0.08, 0.15, 0.75))
-    blf.size(font, 18)
-    blf.color(font, *MODE_BLUE, 1.0)
-    blf.position(font, cx - tw * 0.5, y, 0)
-    blf.draw(font, title)
-    if op.hint:
-        blf.size(font, 12)
-        hw, _hh = blf.dimensions(font, op.hint)
-        blf.color(font, 1.0, 1.0, 1.0, 0.9)
-        blf.position(font, cx - hw * 0.5, y - 20, 0)
-        blf.draw(font, op.hint)
-    blf.disable(font, blf.SHADOW)
+    _draw_label(op.hint, ctx.preferences.system.ui_scale, x0, x1, top)
 
     # pen stroke being drawn
     stroke = getattr(op, "stroke", None)

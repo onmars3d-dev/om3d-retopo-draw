@@ -3,10 +3,14 @@
 status bar, and an undo that reads the whole file state again."""
 import math
 import types
+import unittest
+from unittest import mock
 
+import blf
 import bpy
 
 import scenes
+from om3d_retopo_draw import draw
 from test_session import SessionCase
 
 
@@ -258,6 +262,75 @@ class StatusBarTest(ViewportCase):
             self.session.move((x, 0))
         self.session.click((0, 0))
         self.assertEqual(self.texts, [])
+
+
+class Texts:
+    """Stands in for blf and keeps what is drawn: the size, the left and right end and the height of each text."""
+    SHADOW = blf.SHADOW
+    dimensions = staticmethod(blf.dimensions)
+
+    def __init__(self):
+        self.drawn = {}
+
+    def size(self, font, size):
+        self.now = size
+        blf.size(font, size)
+
+    def position(self, _font, x, y, _z):
+        self.x, self.y = x, y
+
+    def draw(self, font, text):
+        self.drawn[text] = self.now, self.x, self.x + blf.dimensions(font, text)[0], self.y
+
+    def look(self, *_):
+        pass
+
+    enable = disable = shadow = color = look
+
+
+class ModeLabelTest(unittest.TestCase):
+    TITLE = "RETOPO DRAW MODE"
+    HINT = "DELETE EDGE LOOP (12 edges): click   LMB drag: delete faces   MMB drag: move loop"
+    PEN = ("PEN LOOP: 24 segments, 2 rings, outside   Ctrl/Shift/Alt+Wheel: segments/rings/width   C: side   "
+           "drag points, Ctrl+LMB add, Ctrl+Shift+LMB remove   Enter: bake   Esc: cancel")
+
+    def label(self, scale, width=1600, hint=HINT):
+        """The two texts and the corners of the box behind them, in a view that is `width` pixels wide."""
+        texts, box = Texts(), []
+        with mock.patch.object(draw, "blf", texts), mock.patch.object(draw, "_tris", lambda corners, _color: box.extend(corners)):
+            draw._draw_label(hint, scale, 0, width, 1000)
+        return texts.drawn, box
+
+    def test_it_is_as_big_as_the_interface(self):
+        for scale, title, hint in ((1.0, 18, 12), (1.5, 27, 18), (2.0, 36, 24)):
+            texts, _box = self.label(scale)
+            self.assertEqual((texts[self.TITLE][0], texts[self.HINT][0]), (title, hint), scale)
+
+    def test_a_line_that_is_too_long_gets_smaller_and_leaves_the_navigation_gizmo_free(self):
+        for hint, width, scale in ((self.HINT, 1100, 2.0), (self.PEN, 1600, 1.5), (self.PEN, 2000, 2.0)):
+            texts, box = self.label(scale, width, hint)
+            self.assertEqual(texts[self.TITLE][0], 18 * scale)
+            self.assertTrue(12 < texts[hint][0] < 12 * scale, (width, texts[hint]))
+            self.assertLess(max(x for x, _y, _z in box), width - 95 * scale)  # 100, but letters come in whole pixels
+
+    def test_in_a_small_view_it_is_as_big_as_at_scale_1(self):
+        texts, _box = self.label(2.0, 600)
+        self.assertEqual((texts[self.TITLE][0], texts[self.HINT][0]), (18, 12))
+
+    def test_the_title_stays_the_same_whatever_the_hint_says(self):
+        for width in (600, 750, 900, 1100, 1600):
+            sizes = {self.label(2.0, width, hint)[0][self.TITLE] for hint in ("", "MOVE EDGE LOOP", self.HINT, self.PEN)}
+            self.assertEqual(len(sizes), 1, (width, sizes))
+
+    def test_the_box_goes_around_both_lines(self):
+        for scale in (1.0, 1.5, 2.0):
+            for hint in (self.HINT, ""):
+                texts, box = self.label(scale, hint=hint)
+                xs, ys = [x for x, _y, _z in box], [y for _x, y, _z in box]
+                for size, left, right, y in (drawn for text, drawn in texts.items() if text):
+                    self.assertTrue(min(xs) < left and right < max(xs), (scale, hint, left, right))
+                    self.assertTrue(min(ys) < y and y + size * 0.75 < max(ys), (scale, hint, y))
+                self.assertLess(max(ys), 1000)
 
 
 class UndoOverNewDataTest(ViewportCase):
