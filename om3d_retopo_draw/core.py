@@ -8,6 +8,7 @@ import math
 
 import bmesh
 from mathutils import Vector
+from mathutils.geometry import intersect_line_line
 
 REUSE_EDGE_BONUS = 40.0  # px, favors quads that attach to existing boundary edges
 DOT_BONUS = 80.0  # px, favors quads that use the user's dots (that's what dots are for)
@@ -390,7 +391,8 @@ def ring_sides(edges, faces, a0, start=0):
 
 
 def insert_loop(bm, edges, faces, A, B, t):
-    """Split every ring edge at t (from A to B) and connect across the faces."""
+    """Split every ring edge at t (from A to B) and connect across the faces. Returns the new verts: one for
+    each edge, and then one for each face where the ring crosses itself."""
     n = len(edges)
     new = []
     for e, a, b in zip(edges, A, B):
@@ -398,10 +400,22 @@ def insert_loop(bm, edges, faces, A, B, t):
         _ne, nv = bmesh.utils.edge_split(e, a, t)
         nv.co = co
         new.append(nv)
+    cuts = {}
     for i, f in enumerate(faces):
-        v1, v2 = new[i], new[(i + 1) % n]
-        if f.is_valid:
-            bmesh.utils.face_split(f, v1, v2)
+        a, b = new[i], new[(i + 1) % n]
+        if f not in cuts:
+            cuts[f] = a, b
+            bmesh.utils.face_split(f, a, b)
+            continue
+        c, d = cuts[f]  # the ring was here before: a vert where the two cuts meet, and each half in two
+        meet = intersect_line_line(a.co, b.co, c.co, d.co)
+        _ne, cross = bmesh.utils.edge_split(bm.edges.get((c, d)), c, 0.5)
+        if meet is not None:
+            cross.co = (meet[0] + meet[1]) / 2
+        for v in (a, b):
+            half = next(g for g in v.link_faces if cross in g.verts)
+            bmesh.utils.face_split(half, v, cross)
+        new.append(cross)
     return new
 
 

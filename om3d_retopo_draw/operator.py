@@ -703,6 +703,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return
         seam = [self._mirror_on() and self._on_plane(a) and self._on_plane(b) for a, b in zip(A, B)]
         new = core.insert_loop(self.bm, edges, faces, A, B, t)
+        seam += [False] * (len(new) - len(seam))  # where the loop crosses itself
         mw = self.obj.matrix_world
         inv = mw.inverted_safe()
         for v, on_seam in zip(new, seam):
