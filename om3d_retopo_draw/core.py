@@ -367,6 +367,8 @@ def edge_ring(edge):
     be, bf = [], []
     if len(faces) == 2:
         be, bf, _ = walk(edge, faces[1])
+    if fe and be and fe[-1] is be[-1]:  # both ways end at one edge, with a third face on it: closed there
+        return [edge] + fe + be[-2::-1], ff + bf[::-1], True
     return list(reversed(be)) + [edge] + fe, list(reversed(bf)) + ff, False
 
 

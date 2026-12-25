@@ -7,17 +7,17 @@ from mathutils import Vector
 import scenes
 
 
-class CrossingRingTest(unittest.TestCase):
-    """A strip of faces that goes round a hole and then over its own beginning, on a sphere."""
+class RingCase(unittest.TestCase):
+    """A strip of faces that goes round a hole, on a sphere."""
     INNER = [(-1, -1), (-1, 1), (1, 1), (1, -1)]
-    OUTER = [(-2, -1), (-2, 2), (2, 2), (2, -2), (-1, -2), (-2, -2)]
-    FACES = [(9, 8, 0, 4), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 8, 7)]  # the first one it passes twice
+    OUTER, FACES, ABOVE = [], [], []
 
     def setUp(self):
         s = scenes.reset()
         s.reference = scenes.sphere("High", sub=6)
         on_sphere = [Vector((x * 0.2, -1.0, z * 0.2)).normalized() for x, z in self.INNER + self.OUTER]
-        retopo = scenes.mesh("Retopo", on_sphere, self.FACES)
+        above = [on_sphere[i] * 1.2 for i in self.ABOVE]
+        retopo = scenes.mesh("Retopo", on_sphere + above, self.FACES)
         retopo["om3d_retopo"] = True
         scenes.mode("EDIT")
         self.session = scenes.Session()
@@ -34,6 +34,12 @@ class CrossingRingTest(unittest.TestCase):
         p = a.lerp(b, t)
         return p.x * scenes.PX, p.z * scenes.PX
 
+
+class CrossingRingTest(RingCase):
+    """And then over its own beginning."""
+    OUTER = [(-2, -1), (-2, 2), (2, 2), (2, -2), (-1, -2), (-2, -2)]
+    FACES = [(9, 8, 0, 4), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 8, 7)]  # the first one it passes twice
+
     def test_the_cut_crosses_itself_too(self):
         for t in (0.5, 0.2, 0.8):
             for a, b in ((9, 8), (2, 6), (4, 9)):       # where it begins, halfway and where it ends
@@ -48,3 +54,20 @@ class CrossingRingTest(unittest.TestCase):
                     self.assertEqual([len(v.link_edges) for v in inside], [4] * 6)  # on 5 edges, and the crossing
                     self.assertTrue(all(f.normal.y < -0.5 and f.calc_area() > 0.0005 for f in bm.faces))
                     self.assertTrue(all(abs(v.co.length - 1.0) < 0.002 for v in bm.verts))
+
+
+class ThirdFaceTest(RingCase):
+    """With one more face standing on one of the edges between two faces."""
+    OUTER = [(-2, -2), (-2, 2), (2, 2), (2, -2)]
+    ABOVE = [0, 4]
+    FACES = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 0, 8, 9)]
+
+    def test_the_cut_goes_all_the_way_round(self):
+        for a, b in ((1, 5), (2, 6), (3, 7)):
+            with self.subTest(edge=(a, b)):
+                self.tearDown()
+                self.setUp()
+                self.session.click(self.edge(a, b, 0.5), ctrl=True)
+                bm = self.session.bm
+                self.assertEqual((len(bm.verts), len(bm.faces)), (14, 9))
+                self.assertEqual(sorted(len(f.verts) for f in bm.faces), [4] * 8 + [5])
