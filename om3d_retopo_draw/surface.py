@@ -13,6 +13,9 @@ The mirror plane is the reference's local X (Y, Z) = 0 plane, the same one the M
 modifier uses (its mirror object is the reference). `axis` is 0, 1 or 2, or None
 when Mirror is off.
 """
+import math
+from functools import cached_property
+
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -78,35 +81,87 @@ class Surface:
         ends: points on the surface next to `world`, such as the two verts of the edge that it is on. That edge
         runs under a round surface, and then the inside of a thin wall can be nearer to it than the outside,
         or the shirt than the jacket over it. With `ends` it stays on the side that they are on."""
-        near, near_out = self._at(world)
-        if near is None or not ends:
-            return world if near is None else near
-        ends = sorted(ends, key=lambda end: (end - world).length_squared)
-        place, out = self._walk(ends[0], world)
+        goal = self.inv @ world
+        near, near_out, _i, _d = self.bvh.find_nearest(goal)
+        if near is None:
+            return world
+        return self.mw @ (self._next_to(goal, near, near_out, [self.inv @ end for end in ends]) if ends else near)
+
+    # From here to _walk all points are local: "nearest" means something else in an unevenly scaled world.
+    def _next_to(self, goal, near, near_out, ends):
+        """The place nearest to `goal` on the layer that `ends` are on. near: the nearest one of all."""
+        ends.sort(key=lambda end: (end - goal).length_squared)
+        half = (ends[0] - goal).length
+        gap = self._gap(near, near_out, (near - goal).length + half)
+        if gap is None:
+            return near  # there's no other layer that it could be on
+        place, out = self._walk(ends[0], goal, gap)
         through = place - near
         if abs(through.dot(near_out)) <= through.length * 0.8:
             return near  # the same place, or one that isn't straight across a wall or a gap from it
-        # Another layer, then. Only believe that when it looks the same way as where this began, and when the way
-        # from the other end leads there too. With one end: when the way back leads to where this began.
-        first, first_out = self._at(ends[0])
-        if len(ends) > 1:
-            apart, up = self._walk(ends[1], world)[0] - place, out
-        else:
-            apart, up = self._walk(place, first)[0] - first, first_out
-        sure = (out.dot(first_out) > 0.0 and apart.length <= (world - first).length * 0.1
-                and abs(apart.dot(up)) <= through.length * 0.25)
-        return place if sure else near
+        # Another layer, then. Only believe that when it isn't under the nearest one, when it looks the same way as
+        # where this began, and when the way from the other end leads there too, or with one end the way back.
+        first, first_out, _i, _d = self.bvh.find_nearest(ends[0])
+        if through.dot(out) * self._outwards < 0.0 or out.dot(first_out) <= 0.0:
+            return near
 
-    def _walk(self, start, goal):
+        def joined(start, end, up):
+            apart = self._walk(start, end, gap)[0] - end
+            return apart.length <= half * 0.1 and abs(apart.dot(up)) <= through.length * 0.25
+        if not (joined(ends[1], place, out) if len(ends) > 1 else joined(place, first, first_out)):
+            return near
+        # The rim of a blade is on both sides, and from there the way leads to either: then the nearest is right.
+        return near if joined(near, first, first_out) else place
+
+    def _gap(self, place, out, reach):
+        """How far it is from a point on the surface to the next layer in front of it or behind it. None when
+        there's none within `reach`."""
+        tiny = reach * 1e-4
+        hits = [self.bvh.ray_cast(place + way * tiny, way, reach) for way in (out, -out)]
+        return min((d + tiny for loc, _n, _i, d in hits if loc is not None), default=None)
+
+    def _walk(self, start, goal, gap):
         """Go along the surface from `start` until there's nowhere nearer to `goal`. Gives the point and the
-        surface normal there."""
-        place, out = self._at(start.lerp(goal, 0.02))
-        for step in range(1, 9):
-            before, towards = place, start.lerp(goal, min(step / 2, 1.0))
-            place, out = self._at(towards + out * out.dot(place - towards))  # as high as the surface is here
-            if step > 2 and (place - before).length < (goal - start).length * 1e-3:
+        surface normal there. The next layer is `gap` away: the steps are short enough not to end up on that."""
+        place, out, _i, _d = self.bvh.find_nearest(start.lerp(goal, 0.02))
+        close = gap * 0.1
+        done, step = 0.02, 1.0
+        while done < 1.0:
+            to = min(done + step, 1.0)
+            level = start.lerp(goal, to)
+            guess = level + out * out.dot(place - level)  # straight on
+            there, ahead, _i, off = self.bvh.find_nearest(guess)
+            if out.dot(ahead) > 0.0:
+                up = (out + ahead).normalized()
+                along = level + up * up.dot(place - level)  # the surface bends: this is where it goes
+                if (along - guess).length > close:
+                    there, ahead, _i, off = self.bvh.find_nearest(along)
+            if step > 0.0625 and (off > close or out.dot(ahead) <= 0.0):
+                step *= 0.5  # it's too far to tell, or this went through the wall
+                continue
+            place, out, done, step = there, ahead, to, step * 2.0
+        for _ in range(6):
+            before = place
+            place, out, _i, _d = self.bvh.find_nearest(goal + out * out.dot(place - goal))
+            if (place - before).length < (goal - start).length * 1e-3:
                 break
         return place, out
+
+    @cached_property
+    def _outwards(self):
+        """1 when the normals point out of the reference and -1 when it is inside out. Seen from all around, its
+        faces show their front or their back. 0 for an open sheet, where you see some of both."""
+        fronts, backs = 0, 0
+        for i in range(64):
+            z, turn = (i + 0.5) / 32.0 - 1.0, i * 2.4  # spread evenly over a ball
+            flat = math.sqrt(1.0 - z * z)
+            look = Vector((math.cos(turn) * flat, math.sin(turn) * flat, z))
+            _loc, n, _i, _d = self.bvh.ray_cast(self.inv @ (self._middle - look * self._reach), self.inv.to_3x3() @ look)
+            if n is not None and n.dot(self.inv.to_3x3() @ look) < 0.0:
+                fronts += 1
+            elif n is not None:
+                backs += 1
+        return 1.0 if fronts > backs * 9 else -1.0 if backs > fronts * 9 else 0.0
 
     def normal(self, world):
         """Surface normal at the point nearest to `world`."""

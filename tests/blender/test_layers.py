@@ -3,14 +3,16 @@
 
 A straight line between two verts on the outside runs under it, and so does the middle of a quad. On a thin
 wall that is soon nearer to the inside. What you make still has to stay on the outside, and look outwards.
-When you work on the inside of the wall it has to stay there."""
+When you work on the inside of the wall it has to stay there. And in a hollow the straight line runs in front of
+the surface: then the nearest place is right, and the layer behind it isn't."""
 import unittest
 
 import bmesh
 import bpy
+from mathutils import Matrix, Vector
 
 import scenes
-from om3d_retopo_draw import conform
+from om3d_retopo_draw import conform, surface
 from test_drag import Session
 
 GAP = 0.02      # between the two layers of a ball with a radius of 1 m
@@ -28,14 +30,23 @@ def ball(wall, gap=GAP):
     return outer
 
 
-def bowl():
-    """The far half of that ball. You look at the inside of it."""
-    ref = ball(wall=True)
+def bowl(wall=True):
+    """The far half of that ball. You look at the inside of it, and without a wall at two layers that both look at
+    you: a jacket with the shirt behind it, where the back is hollow."""
+    ref = ball(wall)
+    if not wall:
+        ref.data.flip_normals()
     bm = bmesh.new()
     bm.from_mesh(ref.data)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < 0.1], context="VERTS")
     bm.to_mesh(ref.data)
     bm.free()
+    return ref
+
+
+def inside_out(ref):
+    """All its faces show you their back. Blender doesn't tell, unless you look at Face Orientation."""
+    ref.data.flip_normals()
     return ref
 
 
@@ -156,6 +167,28 @@ class ToolsOnTheInsideTest(ToolsTest):
         return bowl()
 
 
+class ToolsInAHollowTest(ToolsTest):
+    """Two layers where the model is hollow. Both look at you."""
+    radius, looks = 1.0 - GAP, -1.0
+
+    def reference(self):
+        return bowl(wall=False)
+
+
+class ToolsOnAHelmetThatIsInsideOutTest(ToolsTest):
+    looks = -1.0            # a new face looks the way of the reference
+
+    def reference(self):
+        return inside_out(ball(wall=True))
+
+
+class ToolsInAHollowThatIsInsideOutTest(ToolsInAHollowTest):
+    looks = 1.0
+
+    def reference(self):
+        return inside_out(bowl(wall=False))
+
+
 class OtherToolsTest(LayersCase):
     """The same after one of Blender's own tools, which leaves its new verts under the surface."""
 
@@ -189,3 +222,31 @@ class OtherToolsOnAJacketTest(OtherToolsTest):
 class OtherToolsOnTheInsideTest(OtherToolsTest):
     radius, looks = ToolsOnTheInsideTest.radius, ToolsOnTheInsideTest.looks
     reference = ToolsOnTheInsideTest.reference
+
+
+class OtherToolsInAHollowTest(OtherToolsTest):
+    radius, looks = ToolsInAHollowTest.radius, ToolsInAHollowTest.looks
+    reference = ToolsInAHollowTest.reference
+
+
+class OtherToolsOnAHelmetThatIsInsideOutTest(OtherToolsTest):
+    looks = ToolsOnAHelmetThatIsInsideOutTest.looks
+    reference = ToolsOnAHelmetThatIsInsideOutTest.reference
+
+
+class RimTest(unittest.TestCase):
+    """A vert on the rim of a blade is on both of its sides, so it doesn't tell which one is meant. Here it is a
+    hair past the rim, seen from the side that you work on."""
+
+    def test_next_to_a_vert_on_the_rim_the_nearest_side_is_right(self):
+        s = scenes.reset()
+        s.reference = blade = scenes.sphere("Blade", sub=5)
+        blade.data.transform(Matrix.Diagonal((1.0, 0.01, 0.3, 1.0)))
+        sf = surface.get(bpy.context, blade, fresh=True)
+        for side in (-1.0, 1.0):
+            for x in (-0.6, -0.2, 0.1, 0.5):
+                rim = sf.snap(Vector((x, -side * 0.0004, 0.3 * (1.0 - x * x) ** 0.5)))
+                face = sf.snap(Vector((x, side, rim.z - 0.2)))
+                with self.subTest(side=side, x=x):
+                    self.assertTrue(-0.001 < rim.y * side < 0.0 and face.y * side > 0.003, (rim, face))
+                    self.assertGreater(sf.snap((rim + face) / 2, rim).y * side, 0.003)
