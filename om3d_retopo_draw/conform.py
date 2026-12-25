@@ -12,6 +12,7 @@ Only meshes Retopo Draw has worked on (tagged RETOPO_TAG) are touched, so editin
 any other mesh in the scene is left alone.
 """
 import bmesh
+import itertools
 import json
 
 import bpy
@@ -84,6 +85,15 @@ def pulled(obj, ref):
     return _state["pulled"].setdefault((obj.session_uid, ref.session_uid), set())
 
 
+def by_chance(sf, mw, v):
+    """Is this vert only on the surface by chance? Subdivide and a loop cut leave a new one on the straight line
+    between two others. That runs under a round surface, and can just reach the inside of a thin wall there."""
+    around = [e.other_vert(v).co for e in v.link_edges]
+    return any((a - v.co).normalized().dot((b - v.co).normalized()) < -0.999999
+               and any(sf.nearest(mw @ v.co.lerp(a, t))[1] > sf.conform_eps for t in (0.5, 1.0))
+               for a, b in itertools.combinations(around, 2))
+
+
 def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     """Snap the given BMVerts of obj (in Edit Mode) onto the reference. Returns the count moved."""
     s = s or _settings(context)
@@ -96,13 +106,17 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     inv = mw.inverted_safe()
     exempt = _state["baseline"].get(obj.name, set()) if respect_baseline else set()
     was = pulled(obj, ref) if respect_baseline else set()  # a button has an undo step of its own
-    moved, off = 0, []
+    moved, off, on = 0, [], []
     for v in verts:
         if not v.is_valid or v.hide:
             continue
         loc, d = sf.nearest(mw @ v.co)
-        if loc is not None and d > sf.conform_eps and key(v.co) not in exempt:
+        if loc is not None and d <= sf.conform_eps:
+            on.append(v)
+        elif loc is not None and key(v.co) not in exempt:
             off.append(v)
+    if off:  # a tool has just made or moved verts, and has them selected
+        off += [v for v in on if v.select and by_chance(sf, mw, v)]
     for v, beside in core.from_the_outside_in(off):
         world, place = mw @ v.co, key(v.co)
         target = sf.snap_keep_seam(world, axis, *(mw @ u.co for u in beside))

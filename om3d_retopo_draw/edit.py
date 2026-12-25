@@ -252,12 +252,13 @@ class TopoEditMixin:
         restored, self._restored = self._restored, set()
         if not self._keeping:
             return
-        off = []
+        off, on = [], []
         for v in self.bm.verts:
             if v.hide:
                 continue
             d = self._surface_dist(v)
             if d is None or d <= self._surf_eps:
+                on.append(v)
                 continue
             place = conform.key(v.co)
             if place in restored and place not in self._pulled:
@@ -266,6 +267,9 @@ class TopoEditMixin:
                 continue
             self._pulled.add(place)
             off.append(v)
+        if off:  # that tool has the verts it made selected
+            mw = self.obj.matrix_world
+            off += [v for v in on if v.select and conform.by_chance(self.surface, mw, v)]
         for v, beside in core.from_the_outside_in(off):
             on_seam = self._mirror_on() and self._on_plane(v)
             v.co = self._to_local(self._snap(self._to_world(v), *map(self._to_world, beside)))

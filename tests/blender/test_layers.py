@@ -308,11 +308,11 @@ class ToolsInAHollowThatIsInsideOutTest(ToolsInAHollowTest):
 class OtherToolsTest(LayersCase):
     """The same after one of Blender's own tools, which leaves its new verts under the surface."""
 
-    def subdivide(self):
+    def subdivide(self, cuts=1):
         for v in self.session.bm.verts:
             v.select = True
         self.session.bm.select_flush(True)
-        bpy.ops.mesh.subdivide("EXEC_DEFAULT", True)
+        bpy.ops.mesh.subdivide("EXEC_DEFAULT", True, number_cuts=cuts)
         bpy.context.view_layer.update()
 
     def test_keep_verts_on_surface(self):
@@ -329,6 +329,34 @@ class OtherToolsTest(LayersCase):
         self.subdivide()
         conform._pass()
         self.assertOnTheLayer(9, 4, bmesh.from_edit_mesh(bpy.context.object.data))
+
+    # A quad of the first size has its middle 2 cm under the outside, so right on the inside of the wall. The others
+    # have the middle of their edges there, or the verts at a quarter of them. With the last one, halfway to the next
+    # vert is close enough to the inside as well.
+    CHANCES = (27.9, 1), (39.8, 1), (39.8, 3), (46.0, 3), (40.06, 5)
+
+    def test_new_verts_that_happen_to_be_on_the_other_layer_keep_verts_on_surface(self):
+        for half, cuts in self.CHANCES:
+            with self.subTest(half=half, cuts=cuts):
+                self.quad(-half, half, -half, half)
+                self.subdivide(cuts)
+                self.session.move((200, 200))
+                self.assertOnTheLayer((cuts + 2) ** 2, (cuts + 1) ** 2)
+            self.tearDown()
+            self.setUp()
+
+    def test_new_verts_that_happen_to_be_on_the_other_layer_live_conform(self):
+        for half, cuts in self.CHANCES:
+            with self.subTest(half=half, cuts=cuts):
+                self.quad(-half, half, -half, half)
+                self.session.stop()
+                bpy.context.view_layer.update()
+                conform._pass()
+                self.subdivide(cuts)
+                conform._pass()
+                self.assertOnTheLayer((cuts + 2) ** 2, (cuts + 1) ** 2, bmesh.from_edit_mesh(bpy.context.object.data))
+            self.tearDown()
+            self.setUp()
 
 
 class OtherToolsOnAJacketTest(OtherToolsTest):
