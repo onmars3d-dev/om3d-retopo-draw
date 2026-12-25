@@ -474,15 +474,21 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         elif shift:
             self.hint = "FILL: click   RELAX: drag"
             near, sees = self._near(s.fill_radius), self._sees()
-            hole = self._hole_under_mouse(near, sees)
-            if hole is None:
-                quad = core.find_fill_quad(self.bm, near, self.mouse, s.fill_radius, visible=sees)
-            else:
+            hole, across = self._hole_under_mouse(near, sees), []
+            if hole is not None and self._across(hole):
+                hole, across = None, [hole]
+
+            def accept(vs, reuse):
                 # inside a bigger hole only quads that clearly belong win over the hole
                 # fill: one using your dot, or one closing a notch (3 border edges + 1 new)
-                quad = core.find_fill_quad(
-                    self.bm, near, self.mouse, s.fill_radius, visible=sees,
-                    accept=lambda vs, reuse: reuse >= 3 or any(not v.link_edges for v in vs))
+                if hole is not None and reuse < 3 and all(v.link_edges for v in vs):
+                    return False
+                if self._across(vs):
+                    across.append(vs)
+                    return False
+                return True
+
+            quad = core.find_fill_quad(self.bm, near, self.mouse, s.fill_radius, accept=accept, visible=sees)
             if quad is not None:
                 self.fill_quad = quad
             elif hole is not None and len(hole) == 4:
@@ -496,8 +502,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 n = len(hole)
                 self.hint = (f"FILL HOLE ({n} edges): click to grid fill   RELAX: drag" if n % 2 == 0
                              else f"HOLE HAS {n} EDGES: grid fill needs an even count   RELAX: drag")
-            else:
-                self.fill_quad = None
+            elif across:
+                self.hint = "With Mirror on, a face can't cross the center line: put dots on it   RELAX: drag"
         else:
             self.hint = ""
             self.hover_vert, self.hover_edge, self.hover_face = self._pick_any()

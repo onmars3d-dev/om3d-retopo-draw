@@ -188,9 +188,9 @@ def find_fill_quad(bm, proj, mouse, radius, max_candidates=8, accept=None, visib
             continue
         if any(point_in_poly(c, poly) for c in face_polys):
             continue
-        if accept is not None and not accept(verts, reuse):
-            continue
         if _has_flat_corner(poly):
+            continue
+        if accept is not None and not accept(verts, reuse):
             continue
         perim = sum((poly[i] - poly[(i + 1) % 4]).length for i in range(4))
         dots = sum(1 for v in verts if not v.link_edges)

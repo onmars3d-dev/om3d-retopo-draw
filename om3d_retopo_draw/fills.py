@@ -224,22 +224,25 @@ def _cr(p0, p1, p2, p3, t):
                   + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
 
 
-def catmull_rom(points, closed, steps=12):
+def catmull_rom(points, closed, steps=12, before=None, after=None):
     """Dense points on a Catmull-Rom spline through `points`.
 
     Open curves include both end points; closed curves don't repeat the start.
     Segment i of the control polygon covers dense[i*steps:(i+1)*steps].
+    before, after: where an open curve goes on past its ends, for the direction there.
     """
     n = len(points)
     if n < 2:
         return [p.copy() for p in points]
     out = []
     segs = n if closed else n - 1
+    before = points[0] if before is None else before
+    after = points[-1] if after is None else after
     for i in range(segs):
-        p0 = points[(i - 1) % n] if closed else points[max(i - 1, 0)]
+        p0 = points[(i - 1) % n] if closed or i else before
         p1 = points[i]
         p2 = points[(i + 1) % n]
-        p3 = points[(i + 2) % n] if closed else points[min(i + 2, n - 1)]
+        p3 = points[(i + 2) % n] if closed or i + 2 < n else after
         for k in range(steps):
             out.append(_cr(p0, p1, p2, p3, k / steps))
     if not closed:
@@ -317,12 +320,12 @@ def bridge_rows(A, B, rows, snap):
     return out
 
 
-def pen_samples(ctrl, closed, segments, snap, normal, steps=12):
-    """A pen stroke through its control points, cut into even segments on the surface.
+def pen_samples(ctrl, closed, segments, snap, normal, steps=12, before=None, after=None):
+    """A pen stroke through its control points, cut into even segments on the surface. See catmull_rom.
     Returns (curve, samples, spacing, side): the dense curve, the segment points, the
     distance between them, and at each point the unit direction across the stroke
     (along the surface)."""
-    curve = [snap(x) for x in catmull_rom(ctrl, closed, steps)]
+    curve = [snap(x) for x in catmull_rom(ctrl, closed, steps, before, after)]
     samples = [snap(x) for x in resample(curve, segments if closed else segments + 1, closed)]
     spacing = polyline_length(samples, closed) / max(segments, 1)
     m = len(samples)

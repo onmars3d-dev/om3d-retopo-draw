@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirror constraint and live snapping while dragging."""
+import math
+
 import bmesh
 from bpy_extras import view3d_utils
 from mathutils import Vector
@@ -32,13 +34,18 @@ class TopoSymmetryMixin:
     def _on_plane(self, v):
         return abs(self._plane_coord(self._to_world(v))) <= self._plane_eps
 
-    def _near_plane_px(self, world):
+    def _plane_px(self, world):
+        """How many px a point on the surface is away from the center line. Negative on the other side."""
         # compare against the center line as it runs over the surface, not the plane
         # point straight across (in an angled view that one can sit far off on screen)
-        if abs(self._plane_coord(world)) <= self._plane_eps:
-            return True
+        c = self._plane_coord(world)
+        if abs(c) <= self._plane_eps:
+            return 0.0
         a, b = self._screen(world), self._screen(self._snap_in_plane(world))
-        return a is not None and b is not None and (a - b).length <= self.settings.weld_radius
+        return math.copysign((a - b).length if a is not None and b is not None else 1e6, c)
+
+    def _near_plane_px(self, world):
+        return abs(self._plane_px(world)) <= self.settings.weld_radius
 
     def _snap_in_plane(self, world):
         """Surface point on the mirror plane near `world` (a point on the plane)."""
@@ -78,13 +85,89 @@ class TopoSymmetryMixin:
             out[v] = (locked, 0.0 if locked else (1.0 if c > 0 else -1.0))
         return out
 
-    def _mirror_fix_new(self, verts):
-        """New geometry (strips, pens, fills): snap verts close to the plane onto it."""
+    def _mirror_fix_new(self, verts, side=0.0):
+        """New geometry (strips, pens, fills): snap verts close to the plane onto it, and those that
+        are past it when they belong on one side."""
         if not self._mirror_on():
             return
         for v in verts:
             if v.is_valid:
-                self._mirror_fix(v, near=True)
+                self._mirror_fix(v, side=side, near=True)
+
+    # ------------------------------------------------------------ new geometry stops at the plane
+    # The mirrored half makes the rest. A face that crosses the plane would lie on top of its own mirror image.
+    def _across(self, verts):
+        """Are these verts on both sides of the mirror plane?"""
+        if not self._mirror_on():
+            return False
+        away = [self._plane_coord(self._to_world(v)) for v in verts]
+        return min(away) < -self._plane_eps and max(away) > self._plane_eps
+
+    def _mesh_side(self):
+        """The side of the plane that the mesh is on: 1.0 or -1.0, or 0.0 when it's on both or there is none."""
+        sides = {math.copysign(1.0, c) for c in (self._plane_coord(self._to_world(v)) for v in self.bm.verts)
+                 if abs(c) > self._plane_eps}
+        return sides.pop() if len(sides) == 1 else 0.0
+
+    def _own_side(self, pts, slack, closed=False):
+        """What to build of a stroke (screen points). Returns (side, parts). New verts have to stay on that side of
+        the plane, 0.0 when it makes no difference. A part is (points, starts on the plane, ends on it).
+
+        A stroke down the middle of a face is never exactly on the line: up to `slack` px past it it doesn't
+        count as crossing. One that does cross is kept on the side the mesh is on, or else where it began."""
+        whole = [(pts, False, False)]
+        hits = [self._ray_ref(p) for p in pts] if self._mirror_on() else []
+        off = [self._plane_px(h) if h is not None else None for h in hits]
+        last = next((o for o in off if o is not None), None)
+        if last is None:
+            return 0.0, whole
+        off = [last := (last if o is None else o) for o in off]
+        sides = {math.copysign(1.0, o) for o in off if abs(o) > slack}
+        if len(sides) == 1:
+            return sides.pop(), whole
+        side = self._mesh_side() or math.copysign(1.0, next((o for o in off if o), 1.0))
+        if not sides:
+            return side, whole
+        off = [o * side for o in off]
+        if closed:  # start in the part that goes
+            i = off.index(min(off))
+            pts, hits, off = (x[i:] + x[:i + 1] for x in (pts, hits, off))
+
+        def crossing(i):
+            """The point on the line between i and i + 1, when there's surface."""
+            if hits[i] is None or hits[i + 1] is None:
+                return []
+            return [pts[i].lerp(pts[i + 1], off[i] / (off[i] - off[i + 1]))]
+
+        parts, part, starts, i, n = [], [], False, 0, len(pts)
+        while i < n:
+            j = i + 1
+            while j < n and (off[j] < 0.0) == (off[i] < 0.0):
+                j += 1
+            if off[i] < 0.0 and min(off[i:j]) < -slack:
+                if part:
+                    end = crossing(i - 1)
+                    parts.append((part + end, starts, bool(end)))
+                part = crossing(j - 1) if j < n else []
+                starts = bool(part)
+            else:
+                part += pts[i:j]
+            i = j
+        if part:
+            parts.append((part, starts, False))
+        return side, parts
+
+    def _row_on_side(self, row, side, starts, ends):
+        """A row of points for new verts, along the stroke. An end that is on the plane goes on until it gets there."""
+        if not self._mirror_on():
+            return row
+        row = list(row)
+        for on, end, before in ((starts, 0, 1), (ends, -1, -2)):
+            if on and len(row) > 1:
+                a, b = self._plane_coord(row[before]), self._plane_coord(row[end])
+                t = a / (a - b) if a != b else 1.0
+                row[end] = self._snap_in_plane(row[before].lerp(row[end], t if 0.5 < t < 2.0 else 1.0))
+        return [self._snap_in_plane(p) if self._plane_coord(p) * side < 0.0 else p for p in row]
 
     # ------------------------------------------------------------ live snapping
     def _snap_begin(self, moving):

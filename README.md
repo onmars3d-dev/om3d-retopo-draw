@@ -83,7 +83,7 @@ After a crash, open the copy from the temp folder and use Save As to put it back
 ## Panel settings
 
 - **Lock Reference** (icon next to Reference) makes the reference unselectable so clicks only hit the retopo mesh.
-- **Mirror** with an X, Y or Z axis adds a mirror across the reference's origin (its orange dot, which is not always the middle of the mesh). Verts on the symmetry line stay on it.
+- **Mirror** with an X, Y or Z axis adds a mirror across the reference's origin (its orange dot, which is not always the middle of the mesh). Verts on the symmetry line stay on it. A quad strip or pen stroke that goes over the line is cut there, and the mirrored half makes the rest: draw a whole loop around the mouth and you get half of one, closed by its mirror image. What stays is the side your mesh is on, or the side you started on when there's no mesh yet.
 - **Surface Offset** pushes the retopo mesh slightly off the surface. Mirror and Surface Offset stay with the mesh they were made for: start Retopo Draw on a mesh again and the panel shows what that one has. A new mesh gets what the panel says.
 - **Snap to Edges** lets dragged verts snap onto nearby edges as well as verts.
 - **Live Conform** keeps Edit Mode tools on the surface.

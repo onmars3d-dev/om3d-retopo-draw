@@ -60,8 +60,8 @@ class TopoToolsMixin:
         for v in verts:
             if v not in uniq:
                 uniq.append(v)
-        if len(uniq) < 3:
-            return None
+        if len(uniq) < 3 or (self._mirror_on() and all(self._on_plane(v) for v in uniq)):
+            return None  # nothing between them
         try:
             f = self.bm.faces.new(uniq)
         except ValueError:
@@ -239,6 +239,9 @@ class TopoToolsMixin:
         if self._is_outer_border(loop):
             self._warn("GRID FILL: that's the outer border, hover the edge of a hole")
             return True
+        if self._across(loop):
+            self._warn("GRID FILL: with Mirror on, it can't cross the center line")
+            return True
         cos = [self._to_world(v) for v in loop]
         span, offset = fills.best_grid_layout(cos)
         self.grid = {"loop": loop, "span": span, "offset": offset}
@@ -354,6 +357,9 @@ class TopoToolsMixin:
         if set(A) & set(B):
             self._warn("BRIDGE: those edges touch, pick two that face each other across a gap")
             return True
+        if self._across(A + B):
+            self._warn("BRIDGE: with Mirror on, it can't cross the center line")
+            return True
         mw = self.obj.matrix_world
         gap = sum(((mw @ x.co) - (mw @ y.co)).length for x, y in zip(A, B)) / len(A)
         alen = fills.polyline_length([mw @ v.co for v in A], span_closed) / max(len(A) - (0 if span_closed else 1), 1)
@@ -416,15 +422,21 @@ class TopoToolsMixin:
         if not pts or len(pts) < 2:
             return
         length = fills.polyline_length(pts, False)
+        closed = length > 80 and (pts[0] - pts[-1]).length < max(25.0, 0.08 * length)
+        whole = pts
+        side, parts = self._own_side(pts, self.settings.weld_radius, closed)
+        pts, *ends = max(parts, key=lambda part: fills.polyline_length(part[0], False))
+        if pts is not whole:  # with Mirror on, a loop around the middle is half a loop
+            length, closed = fills.polyline_length(pts, False), False
         if length < 20:
             return
-        closed = length > 80 and (pts[0] - pts[-1]).length < max(25.0, 0.08 * length)
         if closed:
             length = fills.polyline_length(pts, True)
             k = max(4, min(16, round(length / 80)))
         else:
             k = max(2, min(12, round(length / 80) + 1))
         ctrl = [self._ray_ref(p) for p in fills.resample(pts, k, closed)]
+        ends = [on and c is not None for on, c in zip(ends, (ctrl[0], ctrl[-1]))]
         ctrl = [c for c in ctrl if c is not None]
         if len(ctrl) < (3 if closed else 2):
             self._warn("PEN: the stroke has to be drawn on the reference mesh")
@@ -434,16 +446,22 @@ class TopoToolsMixin:
         else:
             segs = max(2, min(64, round(length / 45)))
         self.pen = {"ctrl": ctrl, "closed": closed, "segments": segs, "rings": 1,
-                    "ring_w": None, "side": "CENTER", "hot": None, "drag": None}
+                    "ring_w": None, "side": "CENTER", "hot": None, "drag": None,
+                    "plane_side": side, "on_plane": ends}
         self.state = "PEN_EDIT"
         self._pen_update()
 
     def _pen_update(self):
         p = self.pen
         ctrl, closed = p["ctrl"], p["closed"]
+        beyond = [None, None]  # an end on the mirror plane goes on as the mirrored half, without a corner
+        for i, (end, following) in enumerate(((0, 1), (-1, -2))):
+            if p["on_plane"][i]:
+                ctrl[end] = self._snap_in_plane(ctrl[end])
+                beyond[i] = self.surface.reflect(ctrl[following], self._axis())
         seg = p["segments"]
         p["curve"], samples, spacing, side = fills.pen_samples(
-            ctrl, closed, seg, self._snap, self._surface_normal, PEN_STEPS)
+            ctrl, closed, seg, self._snap, self._surface_normal, PEN_STEPS, *beyond)
         if p["ring_w"] is None:
             p["ring_w"] = spacing
         m = len(samples)
@@ -456,7 +474,7 @@ class TopoToolsMixin:
                 sgn = -1.0
         R, mode = p["rings"], p["side"]
         rows, capped = fills.pen_rings(samples, side, closed, R, p["ring_w"], mode, sgn, self._snap)
-        p["rows"] = rows
+        rows = p["rows"] = [self._row_on_side(r, p["plane_side"], *p["on_plane"]) for r in rows]
         segs = []
         for r in rows:
             segs += self._poly_segments(r, closed)
@@ -523,7 +541,7 @@ class TopoToolsMixin:
         inv = self.obj.matrix_world.inverted_safe()
         bm = self.bm
         vrows = [[bm.verts.new(inv @ x) for x in r] for r in rows]
-        self._mirror_fix_new([x for r in vrows for x in r])
+        self._mirror_fix_new([x for r in vrows for x in r], p["plane_side"])
         m = len(rows[0])
         segs = m if closed else m - 1
         if len(vrows) == 1:
@@ -538,6 +556,9 @@ class TopoToolsMixin:
                 for i in range(segs):
                     k = (i + 1) % m
                     self._new_face((vrows[j][i], vrows[j][k], vrows[j + 1][k], vrows[j + 1][i]))
+        for v in (x for r in vrows for x in r):
+            if not v.link_edges:
+                bm.verts.remove(v)
         self._commit()
         self._undo_push("Pen loop" if closed else "Pen strip")
         self._tool_clear()

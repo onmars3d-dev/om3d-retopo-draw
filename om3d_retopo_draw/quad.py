@@ -97,9 +97,17 @@ class TopoQuadMixin:
     def _strip_finish(self):
         pts, self.stroke = self.stroke, None
         w = float(self.settings.strip_width)
-        length = fills.polyline_length(pts, False) if pts else 0.0
+        side, parts = self._own_side(pts, w * 0.5)
+        built = [self._strip_build(w, side, *part) for part in parts]
+        if any(built):
+            self._commit()
+            self._undo_push("Quad strip")
+
+    def _strip_build(self, w, side, pts, starts, ends):
+        """Quads along the stroke. For Mirror, see _own_side."""
+        length = fills.polyline_length(pts, False)
         if length < w * 0.5:
-            return
+            return False
         seg = max(1, round(length / w))
         centre = fills.resample(pts, seg + 1, False)
         rows = ([], [])
@@ -108,24 +116,26 @@ class TopoQuadMixin:
             if d.length < 1e-6:
                 d = Vector((1.0, 0.0))
             d.normalize()
-            side = Vector((-d.y, d.x)) * (w * 0.5)
-            rows[0].append(self._ray_ref(c + side))
-            rows[1].append(self._ray_ref(c - side))
+            across = Vector((-d.y, d.x)) * (w * 0.5)
+            rows[0].append(self._ray_ref(c + across))
+            rows[1].append(self._ray_ref(c - across))
         keep = [i for i in range(seg + 1) if rows[0][i] is not None and rows[1][i] is not None]
         if len(keep) < 2:
-            return
+            return False
         bm = self.bm
         inv = self.obj.matrix_world.inverted_safe()
-        cols = {i: (bm.verts.new(inv @ rows[0][i]), bm.verts.new(inv @ rows[1][i])) for i in keep}
+        starts, ends = starts and keep[0] == 0, ends and keep[-1] == seg
+        rows = [self._row_on_side([row[i] for i in keep], side, starts, ends) for row in rows]
+        cols = {i: (bm.verts.new(inv @ a), bm.verts.new(inv @ b)) for i, a, b in zip(keep, *rows)}
+        new = [v for pair in cols.values() for v in pair]
+        self._mirror_fix_new(new, side)
         for i in keep:
             if i + 1 in cols:
                 a, b = cols[i], cols[i + 1]
                 self._new_face((a[0], b[0], b[1], a[1]))
-        new = [v for pair in cols.values() for v in pair]
         for v in new:
             if v.is_valid and not v.link_edges:
                 bm.verts.remove(v)
-        self._mirror_fix_new(new)
         # the strip's end edges weld onto existing verts, so a strip can start or end on the mesh
         new_set = set(new)
         for i in (keep[0], keep[-1]):
@@ -134,8 +144,7 @@ class TopoQuadMixin:
                     t = self._weld(v, exclude=new_set)
                     if t is not None:
                         new_set.add(t)
-        self._commit()
-        self._undo_push("Quad strip")
+        return True
 
     # ------------------------------------------------------------ modal hooks
     def _quad_move(self):
