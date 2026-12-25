@@ -2,6 +2,8 @@
 """A model with retopo all the way round: the tools work on what faces you, and leave what is
 behind alone."""
 import math
+import random
+import time
 import unittest
 
 import bmesh
@@ -9,7 +11,7 @@ import bpy
 from mathutils import Vector
 
 import scenes
-from om3d_retopo_draw import conform, surface
+from om3d_retopo_draw import conform, core, surface
 
 
 class RayTest(unittest.TestCase):
@@ -326,6 +328,46 @@ class LoopRoundABoxTest(LimbCase):
                     self.start(slope, (-0.2, 0.0), step=step)
                     self.drag(0.0, up, ctrl=True, alt=True)
                     self.assertEqual(len(self.ring(up)), self.SIDES)
+
+
+class DenseLimbTest(LimbCase):
+    """A loop has a lot of verts, and on every mouse move each of them looks for something to snap to."""
+    SIDES = 64
+
+    def extend(self, rows):
+        """Start to extend the upper border of a retopo with this many rows, each 2 cm high."""
+        self.start(0.0, [-0.02 * i for i in range(rows, -1, -1)])
+        self.session.move((0, 0), alt=True, ctrl=True)
+        self.session.send("LEFTMOUSE", "PRESS", (0, 0), alt=True, ctrl=True)
+        self.session.move((0, 20), alt=True, ctrl=True)
+        self.assertEqual((self.session.state, len(self.session.ext["new"])), ("EXTEND", self.SIDES))
+
+    def test_a_mouse_move_takes_no_longer_on_a_dense_mesh(self):
+        def seconds(rows):
+            self.extend(rows)
+            best = float("inf")
+            for i in range(4):
+                start = time.perf_counter()
+                self.session.move((0, 30 + i), alt=True, ctrl=True)
+                best = min(best, time.perf_counter() - start)
+            return best
+        few = seconds(2)
+        self.assertLess(seconds(60), few * 3)
+
+    def test_nothing_in_reach_is_left_out(self):
+        self.extend(10)
+        reach, places = self.session.settings.weld_radius, random.Random(1)
+        found = set()
+        for _ in range(300):
+            at = scenes.pixel((places.uniform(-120, 120), places.uniform(-60, 20)))
+
+            def measured(verts, edges):
+                return ([v for v, c in verts if (c - at).length <= reach],
+                        [e for e, a, b in edges if core.segment_param(at, a, b)[0] <= reach])
+            near = measured(*self.session._snap_near(at))
+            self.assertEqual(near, measured(self.session.snap_verts, self.session.snap_edges))
+            found.update(*near)
+        self.assertGreater(len(found), 500)
 
 
 class CameraViewTest(FarSideTest):

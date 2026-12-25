@@ -162,7 +162,7 @@ class TopoEditMixin:
         if kind == "edge":
             self._snap_begin(self.drag_multi)  # an edge's ends snap like single verts
         else:
-            self.snap_verts, self.snap_edges, self.snap_hits = {}, [], {}
+            self.snap_verts, self.snap_edges, self.snap_hits = [], [], {}
         self.state = "DRAG_MULTI"
 
     def _multi_move(self):

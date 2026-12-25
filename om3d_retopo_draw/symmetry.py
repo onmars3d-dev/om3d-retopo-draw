@@ -3,6 +3,7 @@
 import math
 
 import bmesh
+import numpy as np
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
@@ -198,20 +199,36 @@ class TopoSymmetryMixin:
                 a, b = e.verts
                 if a in verts and b in verts and not e.hide:
                     edges.append((e, verts[a], verts[b]))
-        self.snap_verts = verts
+        self.snap_verts = list(verts.items())
         self.snap_edges = edges
+        self.snap_boxes = None
         self.snap_sees = self._sees()
         self.snap_hits = {}
         self.snap_own = {}  # where each moving vert was before it snapped
         self.snap_pts = []
         self.snap_segs = []
 
+    def _snap_near(self, sp):
+        """The verts and edges from _snap_begin that may be in reach of screen point sp: their box on screen is.
+        That's a quick look at all of them. To measure each one takes far too long when a whole loop moves."""
+        if not self.snap_verts:
+            return [], []
+        if self.snap_boxes is None:
+            ends = [(c, c) for _u, c in self.snap_verts] + [(pa, pb) for _e, pa, pb in self.snap_edges]
+            xs, ys = (np.array([(a[i], b[i]) for a, b in ends]) for i in (0, 1))
+            self.snap_boxes = xs.min(axis=1), xs.max(axis=1), ys.min(axis=1), ys.max(axis=1)
+        left, right, bottom, top = self.snap_boxes
+        r, n = self.settings.weld_radius + 1.0, len(self.snap_verts)
+        near = np.flatnonzero((left < sp.x + r) & (right > sp.x - r) & (bottom < sp.y + r) & (top > sp.y - r)).tolist()
+        return [self.snap_verts[i] for i in near if i < n], [self.snap_edges[i - n] for i in near if i >= n]
+
     def _snap_find(self, sp, mirror, used=()):
         """Snap target for screen point sp: ('vert', u) or ('edge', e, t), or None. mirror: the vert's
         _mirror_state."""
         r, sees = self.settings.weld_radius, self.snap_sees
+        verts, edges = self._snap_near(sp)
         near = []
-        for u, c in self.snap_verts.items():
+        for u, c in verts:
             d = (c - sp).length
             if d <= r:
                 near.append((d, u))
@@ -219,7 +236,7 @@ class TopoSymmetryMixin:
             if u.is_valid and u not in used and self._allowed(self._to_world(u), *mirror) and sees(u):
                 return ("vert", u)
         near = []
-        for e, pa, pb in self.snap_edges:
+        for e, pa, pb in edges:
             d, t = core.segment_param(sp, pa, pb)
             if d <= r and 0.08 < t < 0.92:
                 near.append((d, t, e))
@@ -240,14 +257,15 @@ class TopoSymmetryMixin:
             return None
         side = view3d_utils.region_2d_to_location_3d(self.region, self.rv3d, sp + Vector((r, 0.0)), world)
         reach = (side - world).length * 2.0  # it can be steep there
-        verts = [((self._to_world(u) - world).length, u) for u, c in self.snap_verts.items()
+        near, near_edges = self._snap_near(sp)
+        verts = [((self._to_world(u) - world).length, u) for u, c in near
                  if (c - sp).length <= r and u.is_valid and u not in used
                  and self._allowed(self._to_world(u), *mirror)]
         d, u = min(verts, key=lambda n: n[0], default=(None, None))
         if u is not None and d <= reach:
             return ("vert", u)
         edges = []
-        for e, pa, pb in self.snap_edges:
+        for e, pa, pb in near_edges:
             if core.segment_param(sp, pa, pb)[0] <= r and e.is_valid:
                 d, t = core.segment_param(world, *(self._to_world(v) for v in e.verts))
                 if d <= reach and 0.08 < t < 0.92 and self._allowed(self._on_edge(e, t), *mirror):

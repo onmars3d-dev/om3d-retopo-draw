@@ -204,8 +204,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self.start_cos, self.start_new = {}, []  # what this drag moved (vert -> its place before) and made
         self.snap_pts = []
         self.snap_segs = []
-        self.snap_verts = {}
-        self.snap_edges = []
+        self.snap_verts, self.snap_edges, self.snap_boxes = [], [], None
         self.snap_sees = None
         self.ext_button = None
         self.autosaved_at = time.monotonic()
