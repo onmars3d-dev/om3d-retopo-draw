@@ -623,7 +623,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
     def _delete(self, push=True):
         bm = self.bm
         if self.hover_vert is not None and self.hover_vert.is_valid:
-            bmesh.ops.delete(bm, geom=[self.hover_vert], context="VERTS")
+            core.delete_vert_clean(bm, self.hover_vert)
         elif self.hover_edge is not None and self.hover_edge.is_valid:
             self._delete_edge(self.hover_edge)
         elif self.hover_face is not None and self.hover_face.is_valid:

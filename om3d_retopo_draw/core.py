@@ -434,6 +434,14 @@ def delete_face_clean(bm, face):
             bm.verts.remove(v)
 
 
+def delete_vert_clean(bm, vert):
+    """Remove a vert and its faces, plus any of their edges and verts left unused."""
+    for f in list(vert.link_faces):
+        delete_face_clean(bm, f)
+    if vert.is_valid:  # a dot, or one in a row of edges
+        bm.verts.remove(vert)
+
+
 def remove_loose_verts(bm):
     loose = [v for v in bm.verts if not v.link_edges]
     for v in loose:

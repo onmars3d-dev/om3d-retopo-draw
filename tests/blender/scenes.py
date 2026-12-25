@@ -57,9 +57,9 @@ def uv_sphere(name, rings):
     return mesh(name, verts, faces)
 
 
-def mesh(name, verts, faces=()):
+def mesh(name, verts, faces=(), edges=()):
     me = bpy.data.meshes.new(name)
-    me.from_pydata(verts, [], list(faces))
+    me.from_pydata(verts, list(edges), list(faces))
     obj = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(obj)
     return activate(obj)
