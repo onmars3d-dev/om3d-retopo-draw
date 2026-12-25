@@ -333,6 +333,24 @@ class ModeLabelTest(unittest.TestCase):
                 self.assertLess(max(ys), 1000)
 
 
+class HintTest(ViewportCase):
+    def test_one_edge_and_one_face_are_counted_as_one(self):
+        self.session.start()
+        for xy in ((-60, -60), (60, -60), (60, 60), (-60, 60)):
+            self.session.click(xy)
+        self.session.click((0, 0), shift=True)
+        self.session.move((0, 60), ctrl=True, shift=True)      # the border of a single quad
+        hints = [self.session.hint]
+        self.session.move((0, 60), ctrl=True, alt=True)
+        hints.append(self.session.hint)
+        self.session.drag((60, 0), (150, 0), alt=True)         # a second quad, so the edge between them is a loop of one
+        self.session.move((60, 0), ctrl=True, shift=True)
+        hints.append(self.session.hint)
+        for hint in hints:
+            self.assertRegex(hint, r"\b\d+ (edge|face)s?\b")
+            self.assertNotRegex(hint, r"\b1 (edges|faces)\b")
+
+
 class UndoOverNewDataTest(ViewportCase):
     """Separate, or another add-on that makes something, puts a step in Blender's undo list that
     holds the whole file. Going back over it replaces every object."""

@@ -399,7 +399,7 @@ class TopoToolsMixin:
             segs += self._poly_segments([r[i] for r in rows], False)
         self.preview_lines = segs
         self.preview_pts = None
-        self.hint = f"BRIDGE {br['rows']} rows   Ctrl+Wheel: rows   Enter / LMB: apply   Esc: cancel"
+        self.hint = f"BRIDGE {core.counted(br['rows'], 'row')}   Ctrl+Wheel: rows   Enter / LMB: apply   Esc: cancel"
 
     def _bridge_commit(self):
         br = self.bridge
@@ -499,10 +499,10 @@ class TopoToolsMixin:
         self.preview_pts = list(ctrl)
         self.preview_hot = ctrl[p["hot"]] if p["hot"] is not None and p["hot"] < len(ctrl) else None
         kind = "LOOP" if closed else "STRIP"
-        what = "edge loop only" if R == 0 else f"{R} ring{'s' if R != 1 else ''}"
+        what = "edge loop only" if R == 0 else core.counted(R, "ring")
         if capped:
             what += " (width capped)"
-        self.hint = (f"PEN {kind}: {seg} segments, {what}, {SIDE_NAMES[closed][mode]}   "
+        self.hint = (f"PEN {kind}: {core.counted(seg, 'segment')}, {what}, {SIDE_NAMES[closed][mode]}   "
                      f"Ctrl/Shift/Alt+Wheel: segments/rings/width   C: side   "
                      f"drag points, Ctrl+LMB add, Ctrl+Shift+LMB remove   Enter: bake   Esc: cancel")
 

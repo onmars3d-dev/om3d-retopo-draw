@@ -16,6 +16,11 @@ DOT_BONUS = 80.0  # px, favors quads that use the user's dots (that's what dots 
 MAX_CORNER_DEG = 160.0  # corners straighter than this make a sliver quad
 
 
+def counted(n, what):
+    """1 edge, 2 edges"""
+    return f"{n} {what}{'' if n == 1 else 's'}"
+
+
 # ---------------------------------------------------------------- queries
 def is_open_vert(v):
     """A vert that can still take a new face: loose, wire, or on a boundary."""

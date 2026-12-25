@@ -467,10 +467,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 self.draw_lines = self._loop_lines(info)
                 self.draw_lines_kind = "DELETE"
                 if info[2]:
-                    self.hint = (f"DELETE BORDER LOOP: click removes its {len(info[2])} faces   "
+                    self.hint = (f"DELETE BORDER LOOP: click removes its {core.counted(len(info[2]), 'face')}   "
                                  f"LMB drag: delete faces   MMB drag: move loop")
                 else:
-                    self.hint = (f"DELETE EDGE LOOP ({len(info[0])} edges): click   "
+                    self.hint = (f"DELETE EDGE LOOP ({core.counted(len(info[0]), 'edge')}): click   "
                                  f"LMB drag: delete faces   MMB drag: move loop")
         elif ext:
             edge, _t = self._pick_visible_edge(s.pick_radius, open_only=True)
@@ -478,7 +478,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 self.ext_edge = edge
                 if ctrl:
                     verts, closed = core.boundary_chain(edge)
-                    self.hint = f"EXTEND LOOP: drag ({len(verts) - (0 if closed else 1)} edges)"
+                    self.hint = f"EXTEND LOOP: drag ({core.counted(len(verts) - (0 if closed else 1), 'edge')})"
                 else:
                     verts, closed = list(edge.verts), False
                     self.hint = "EXTEND: LMB drag the edge   MMB drag: the whole border loop"
@@ -1149,5 +1149,5 @@ class OM3D_OT_clear_dots(bpy.types.Operator):
             bm.free()
             obj.data.update()
         draw.DIRTY[0] = True
-        self.report({"INFO"}, f"Cleared {n} dot{'s' if n != 1 else ''}")
+        self.report({"INFO"}, f"Cleared {core.counted(n, 'dot')}")
         return {"FINISHED"}
