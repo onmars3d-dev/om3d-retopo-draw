@@ -75,14 +75,10 @@ class NavigationGizmoTest(ViewportCase):
         self.assertFalse(self.goes_to_blender(self.ZOOM))
 
 
-class PreviewTest(ViewportCase):
-    """You go from a preview to Blender's panels, and back."""
-    PANEL = (400, 0)
-
+class PreviewCase(ViewportCase):
     def setUp(self):
         super().setUp()
         self.session.start()
-        self.region("UI", 720, 0, 280, 748)
 
     def pen(self):
         ring = [(80 * math.cos(math.radians(a)), 80 * math.sin(math.radians(a))) for a in range(0, 360, 10)]
@@ -99,6 +95,15 @@ class PreviewTest(ViewportCase):
         self.session.send("RET", "PRESS", (0, 0))
         self.session.click((0, 0), shift=True)
         self.assertEqual(self.session.state, "GRID")
+
+
+class PreviewTest(PreviewCase):
+    """You go from a preview to Blender's panels, and back."""
+    PANEL = (400, 0)
+
+    def setUp(self):
+        super().setUp()
+        self.region("UI", 720, 0, 280, 748)
 
     def test_the_mouse_works_there(self):
         for preview in (self.pen, self.grid_fill):
@@ -131,6 +136,50 @@ class PreviewTest(ViewportCase):
                 self.session.move(self.PANEL)
                 self.assertEqual((self.session.state, self.session.preview_lines), ("IDLE", None))
                 self.assertIn("Mirror", self.session.reports.pop())
+
+
+class AltNavigationTest(PreviewCase):
+    """In the Industry Compatible keymap you turn the view with Alt and the left mouse button, and zoom with Alt
+    and the right one. For that the extend key can be Tab."""
+
+    def goes_to_blender(self, button, xy, **keys):
+        self.session.move(xy, **keys)
+        results = [self.session.send(button, value, xy, **keys) for value in ("PRESS", "RELEASE")]
+        return results == [{"PASS_THROUGH"}] * 2 and self.session.ctx.window_manager.om3d_topo_running
+
+    def test_with_tab_as_extend_key(self):
+        self.s.extend_key = "TAB"
+        self.session.click((0, 0))
+        for where in ((0, 0), (60, 0)):                             # on a vert, and next to it
+            for button in ("LEFTMOUSE", "RIGHTMOUSE"):
+                self.assertTrue(self.goes_to_blender(button, where, alt=True), (button, where))
+        self.assertEqual(self.verts(), 1)
+
+    def test_during_a_preview(self):
+        self.s.extend_key = "TAB"
+        for preview in (self.pen, self.grid_fill):
+            preview()
+            state = self.session.state
+            for button in ("LEFTMOUSE", "RIGHTMOUSE"):
+                self.assertTrue(self.goes_to_blender(button, (80, 0), alt=True), (button, state))
+            self.assertEqual(self.session.state, state)
+            self.session.send("ESC", "PRESS", (0, 0))
+
+    def test_alt_during_a_drag_changes_nothing(self):
+        self.s.extend_key = "TAB"
+        self.session.click((0, 0))
+        self.session.send("LEFTMOUSE", "PRESS", (0, 0))
+        self.session.move((60, 0), alt=True)
+        self.session.send("LEFTMOUSE", "RELEASE", (60, 0), alt=True)
+        self.assertEqual(self.session.state, "IDLE")
+        self.assertAlmostEqual(self.session.bm.verts[:][0].co.x, 0.3, places=2)
+
+    def test_only_a_plain_right_click_ends_the_mode(self):
+        for key in ("ALT", "TAB"):
+            self.s.extend_key = key
+            for held in ("shift", "ctrl", "alt"):                   # Shift: the 3D cursor
+                self.assertTrue(self.goes_to_blender("RIGHTMOUSE", (0, 0), **{held: True}), (key, held))
+        self.assertEqual(self.session.send("RIGHTMOUSE", "PRESS", (0, 0)), {"FINISHED"})
 
 
 class QuadViewTest(ViewportCase):

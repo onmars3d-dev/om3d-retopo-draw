@@ -40,7 +40,7 @@ class OM3D_RetopoSettings(bpy.types.PropertyGroup):
         name="Extend Key",
         description="Key held while dragging a border edge to extend it",
         items=[("ALT", "Alt", "Alt+drag extends (Tab stays free for Edit Mode)"),
-               ("TAB", "Tab", "Tab+drag extends, like Maya Quad Draw")],
+               ("TAB", "Tab", "Tab+drag extends, like Maya Quad Draw (Alt stays free for turning the view)")],
         default="ALT",
     )
     face_opacity: bpy.props.FloatProperty(

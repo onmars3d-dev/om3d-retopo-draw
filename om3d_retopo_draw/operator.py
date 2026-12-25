@@ -316,6 +316,11 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return event.alt
         return self.tab_held
 
+    def _alt_click(self, event):
+        """Alt and a mouse button, when the mode doesn't need Alt itself. That's for Blender: some keymaps
+        turn and zoom the view with it."""
+        return event.alt and event.type in {"LEFTMOUSE", "RIGHTMOUSE"} and self.settings.extend_key != "ALT"
+
     def _clear_hover(self):
         self.hover_vert = None
         self.hover_edge = None
@@ -881,6 +886,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 elif event.type == "D":
                     self.d_held = False
             return {"PASS_THROUGH"}
+        if idle and self._alt_click(event):
+            self.keys_shown = None
+            return {"PASS_THROUGH"}
 
         self.mouse = self._event_mouse(event)
 
@@ -1003,7 +1011,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 pass
             return {"RUNNING_MODAL"}
 
-        if event.value == "PRESS" and not (event.ctrl or event.shift or event.alt):
+        plain = not (event.ctrl or event.shift or event.alt)
+        if event.value == "PRESS" and plain:
             if event.type == "F" and self._grid_start():
                 self.area.tag_redraw()
                 return {"RUNNING_MODAL"}
@@ -1018,7 +1027,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                 return {"RUNNING_MODAL"}
 
         if event.value == "PRESS" and (
-                event.type in {"ESC", "RET", "NUMPAD_ENTER"} or event.type == "RIGHTMOUSE"):
+                event.type in {"ESC", "RET", "NUMPAD_ENTER"} or (event.type == "RIGHTMOUSE" and plain)):
             return self._finish(context)
 
         # Everything else (Ctrl+Z, K, Ctrl+R, G, E, X...) goes to Blender as usual.

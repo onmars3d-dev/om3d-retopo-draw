@@ -30,7 +30,7 @@ If you already have a retopo you started by hand or in another tool, select it a
 
 ## Controls in Retopo Draw mode
 
-The extend key is Alt by default and can be switched to Tab in the panel. It's written as Alt below.
+The extend key is Alt by default and can be switched to Tab in the panel. Do that if you turn the view with Alt, as in Blender's Industry Compatible keymap: Alt with a mouse button then does what it always does in Blender. The key is written as Alt below.
 
 **Off the mesh**
 

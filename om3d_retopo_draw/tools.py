@@ -109,7 +109,7 @@ class TopoToolsMixin:
         st = self.state
         et = event.type
         if (st in PREVIEWS and (et in self.MOVE_EVENTS or et in WHEEL or et in {"LEFTMOUSE", "RIGHTMOUSE"})
-                and not self._in_viewport(event)):
+                and (self._alt_click(event) or not self._in_viewport(event))):
             if event.value == "PRESS":
                 self.keys_shown = None
             return {"PASS_THROUGH"}  # to Blender's panels and its navigation gizmo
