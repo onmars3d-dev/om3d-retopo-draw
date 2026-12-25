@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Keep Verts on Surface: what Blender's own tools leave off the reference while the mode is on goes back onto it."""
 import bpy
+from mathutils import Matrix
 
 import scenes
 from om3d_retopo_draw import conform
@@ -49,6 +50,23 @@ class KeepOnSurfaceTest(SessionCase):
         self.assertEqual(self.off(), [1])
         self.session.move((0, 0))
         self.assertEqual(self.off(), [])
+
+    def test_a_reference_with_its_scale_on_a_parent(self):
+        """The way some imports come in."""
+        self.session.stop()
+        parent = bpy.data.objects.new("Import", None)
+        bpy.context.scene.collection.objects.link(parent)
+        for scale in (0.01, 100.0):
+            with self.subTest(scale=scale):
+                self.ref.data.transform(Matrix.Scale(parent.scale.x / scale, 4))
+                self.ref.parent, parent.scale = parent, [scale] * 3
+                bpy.context.view_layer.update()
+                self.session.start()
+                self.grab(1, -0.015)
+                self.assertEqual(self.off(), [1])
+                self.session.move((0, 0))
+                self.assertEqual(self.off(), [])
+                self.session.stop()
 
     def test_an_add_on_that_shows_your_keys_does_not_switch_it_off(self):
         self.session.ctx.window = bpy.context.window

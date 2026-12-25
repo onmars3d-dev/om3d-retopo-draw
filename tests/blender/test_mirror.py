@@ -5,6 +5,7 @@ import unittest
 
 import bmesh
 import bpy
+from mathutils import Matrix
 
 import scenes
 from om3d_retopo_draw import conform, mods, surface
@@ -86,6 +87,37 @@ class CentreLineTest(MirrorCase):
         self.s.mirror = False
         self.set_up_panel_for_the_other(mirror=True)
         self.assertGreater(self.pull_away(), 0.001)
+
+
+class MergeDistanceTest(unittest.TestCase):
+    """The Mirror welds the verts on the centre line and no others, whatever scale an import came with. Two
+    quads on a sphere of 2 m: one starts on the centre line, the other one 8 mm away from it."""
+
+    def verts_after_the_mirror(self, scale=1.0, parent=1.0, retopo=1.0):
+        s = scenes.reset()
+        ref = scenes.sphere("High")
+        ref.data.transform(Matrix.Scale(1.0 / (scale * parent), 4))
+        ref.scale = [scale] * 3
+        ref.parent = bpy.data.objects.new("Import", None)
+        ref.parent.scale = [parent] * 3
+        bpy.context.scene.collection.objects.link(ref.parent)
+        s.reference = ref
+        rounded = 1e-6  # on the centre line, with the error that calculating in floats gives
+        low = scenes.mesh("Low", [(x, -1, z) for left, z in ((rounded, 0.0), (0.008, 0.2))
+                                  for x, z in ((left, z), (0.1, z), (0.1, z + 0.1), (left, z + 0.1))],
+                          [(0, 1, 2, 3), (4, 5, 6, 7)])
+        low.data.transform(Matrix.Scale(1.0 / retopo, 4))
+        low.scale = [retopo] * 3
+        conform.tag(low, ref)
+        bpy.context.view_layer.update()
+        s.mirror = True
+        return len(low.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+
+    def test_only_the_centre_line_is_welded(self):
+        for scales in ({}, {"scale": 0.01}, {"scale": 100.0}, {"parent": 0.01}, {"scale": 100.0, "parent": 0.01},
+                       {"retopo": 0.01}, {"retopo": 100.0}, {"scale": 0.01, "retopo": 0.01}):
+            with self.subTest(**scales):
+                self.assertEqual(self.verts_after_the_mirror(**scales), 6 + 8)
 
 
 class StartTest(MirrorCase):

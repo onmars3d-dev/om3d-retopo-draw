@@ -390,7 +390,7 @@ class OM3D_OT_move_to_reference(bpy.types.Operator):
             # In Edit Mode an undo step only holds the verts, and Ctrl+Z has to bring back all of it
             bpy.ops.object.mode_set(mode="OBJECT")
             bpy.ops.ed.undo_push(message="Object Mode")
-        axis, middle = mods.mirror_axis(obj), surface.mirror_merge_threshold(old)
+        axis, middle = mods.mirror_axis(obj), surface.conform_eps(old)
         to_old, mw = old.matrix_world.inverted_safe(), obj.matrix_world.copy()
         inv = mw.inverted_safe()
         for v in obj.data.vertices:

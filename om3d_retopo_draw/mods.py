@@ -39,7 +39,7 @@ def point_to(obj, ref):
     """Let the Mirror and the Offset that the mesh has work with this reference."""
     m, o = obj.modifiers.get(MIRROR), obj.modifiers.get(OFFSET)
     if m is not None:
-        m.mirror_object, m.merge_threshold = ref, surface.mirror_merge_threshold(ref)
+        m.mirror_object, m.merge_threshold = ref, surface.mirror_merge_threshold(ref, obj)
     if o is not None:
         o.target = ref
 

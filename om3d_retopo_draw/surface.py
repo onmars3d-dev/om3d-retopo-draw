@@ -13,12 +13,12 @@ The mirror plane is the reference's local X (Y, Z) = 0 plane, the same one the M
 modifier uses (its mirror object is the reference). `axis` is 0, 1 or 2, or None
 when Mirror is off.
 """
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 
-def _diagonal(ref):
-    bb = [Vector(c) for c in ref.bound_box]
+def _diagonal(ref, space=Matrix()):
+    bb = [space @ Vector(c) for c in ref.bound_box]
     return (bb[6] - bb[0]).length
 
 
@@ -29,9 +29,16 @@ def _ray_direction(v):
     return Vector([0.0 if abs(c) < 1.2e-7 else c for c in v.normalized()])
 
 
-def mirror_merge_threshold(ref):
-    """Merge distance for the Mirror modifier on a retopo mesh of this reference."""
-    return max(_diagonal(ref) * 1e-4, 1e-6)
+def mirror_merge_threshold(ref, obj):
+    """Merge distance for the Mirror modifier on this retopo mesh: a small part of the reference's size in the
+    scene. The modifier measures it in the units of its own mesh, and an import often has a scale of 0.01."""
+    scale = max(obj.matrix_world.to_scale())
+    return max(_diagonal(ref, ref.matrix_world) * 1e-4, 1e-6) / max(scale, 1e-9)
+
+
+def conform_eps(ref):
+    """Live Conform: a vert that is further away is off the surface, or not on the mirror plane."""
+    return max(_diagonal(ref) * 1e-4, 1e-7)
 
 
 class Surface:
@@ -41,11 +48,11 @@ class Surface:
         self.inv = self.mw.inverted_safe()
         self.nmat = self.mw.to_3x3().inverted_safe().transposed()
         diag = _diagonal(ref)
-        scale = max(abs(c) for c in ref.scale)
+        scale = max(self.mw.to_scale())
         # Tolerances. They differ between the two callers and are kept as they were:
         # changing one changes which verts weld to the centre line or get pulled back.
         self.seam_eps = (diag or 1.0) * 1e-5       # modal tool: on the mirror plane
-        self.conform_eps = max(diag * 1e-4, 1e-7)  # Live Conform: off the surface, and on the plane
+        self.conform_eps = conform_eps(ref)
         self.guard_eps = max(max(ref.dimensions) / max(scale, 1e-9) * 1e-4, 1e-6)  # modal tool: off the surface
         corners = [self.mw @ Vector(c) for c in ref.bound_box]
         self._middle = sum(corners, Vector()) / 8.0
