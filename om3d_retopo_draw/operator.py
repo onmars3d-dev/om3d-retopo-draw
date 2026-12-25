@@ -61,9 +61,23 @@ def _tag_all(context):
 _SESSION = {"h_view": None, "h_px": None, "op": None}
 
 
+# The settings of the mode that you can change without an undo step: the strip width with the wheel, and before Blender 5.3
+# all of them, as a click in the sidebar makes none in Edit Mode there. Not Mirror and the others that come with something
+# in the scene, an object or a modifier. Those go back together.
+NO_STEP = ["strip_width"]
+if bpy.app.version < (5, 3, 0):
+    NO_STEP += ["extend_key", "pick_radius", "fill_radius", "weld_radius", "relax_radius", "relax_strength", "relax_border",
+                "snap_edges", "snap_foreign", "cull_backfaces", "face_color", "face_opacity", "edge_color", "edge_opacity"]
+
+
+def _no_step(settings):
+    values = {name: getattr(settings, name) for name in NO_STEP}
+    return {name: tuple(v) if name.endswith("_color") else v for name, v in values.items()}
+
+
 def _before_undo(_scene=None, _depsgraph=None):
     if _SESSION["op"] is not None:
-        _SESSION["op"].strip_width = _SESSION["op"].settings.strip_width
+        _SESSION["op"].no_step = _no_step(_SESSION["op"].settings)
 
 
 def _after_undo(_scene=None, _depsgraph=None):
@@ -188,6 +202,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         self._bm = None
         self.state = "IDLE"
         self.tab_held = False
+        self.no_step = {}
         self.mouse = self._event_mouse(event)
         self.proj = {}
         self.proj_key = None
@@ -284,7 +299,10 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         for s in bpy.data.scenes:
             if s.session_uid == scene:
                 self.settings = s.om3d_topo
-                self.settings.strip_width = self.strip_width  # set with the wheel, which is no undo step
+                now = _no_step(self.settings)
+                for name, value in self.no_step.items():  # Ctrl+Z is for the mesh, see NO_STEP
+                    if now[name] != value:
+                        setattr(self.settings, name, value)
         for o in bpy.data.objects:
             if o.session_uid == obj:
                 self.obj = o

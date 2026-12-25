@@ -151,6 +151,50 @@ class StripWidthTest(SessionCase):
         self.strip_and_back(71)
 
 
+class SidebarSettingsTest(SessionCase):
+    """Before 5.3 a click in the sidebar is no undo step in Edit Mode, so Ctrl+Z has to leave these alone too. From 5.3
+    on it's a step of its own, and Blender keeps the whole file right before it."""
+    OWN_STEP = bpy.app.version >= (5, 3, 0)
+    CLICKED = {"extend_key": "TAB", "pick_radius": 25, "relax_border": True, "snap_foreign": False,
+               "face_color": (1.0, 0.5, 0.25), "edge_opacity": 0.5}
+
+    def setUp(self):
+        super().setUp()
+        self.session.start()
+        self.session.click((0, 100))
+
+    def click_in_the_sidebar(self, values):
+        for name, value in values.items():
+            setattr(bpy.context.scene.om3d_topo, name, value)
+        if self.OWN_STEP:
+            bpy.data.images.new("Makes Blender keep the whole file", 4, 4)
+            bpy.ops.ed.undo_push(message="Click in the sidebar")
+
+    def now(self):
+        s = bpy.context.scene.om3d_topo
+        return {name: tuple(getattr(s, name)) if name == "face_color" else getattr(s, name) for name in self.CLICKED}
+
+    def test_they_stay_when_something_new_was_made(self):
+        before = self.now()
+        self.click_in_the_sidebar(self.CLICKED)
+        bpy.data.images.new("Made by something else", 4, 4)
+        self.session.click((100, 100))
+        for step, dots in ((bpy.ops.ed.undo, 1), (bpy.ops.ed.redo, 2), (bpy.ops.ed.undo, 1)):
+            step()
+            self.assertEqual((self.now(), len(self.session.bm.verts)), (self.CLICKED, dots))
+        bpy.ops.ed.undo()
+        self.assertEqual((self.now(), len(self.session.bm.verts)), (before, 1) if self.OWN_STEP else (self.CLICKED, 0))
+
+    def test_mirror_goes_back_with_its_modifier(self):
+        self.click_in_the_sidebar({"mirror": True})
+        bpy.data.images.new("Made by something else", 4, 4)
+        self.session.click((100, 100))
+        for step in (bpy.ops.ed.undo, bpy.ops.ed.undo, bpy.ops.ed.redo, bpy.ops.ed.redo):
+            step()
+            has_one = any(m.type == "MIRROR" for m in self.session.obj.modifiers)
+            self.assertEqual(bpy.context.scene.om3d_topo.mirror, has_one)
+
+
 class ClearDotsTest(unittest.TestCase):
     def test_only_on_a_retopo_mesh(self):
         s = scenes.reset()
