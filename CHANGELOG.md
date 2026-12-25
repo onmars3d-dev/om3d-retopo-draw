@@ -67,6 +67,7 @@
 - Live Conform with Mirror no longer re-runs forever on a centre-line vert that can't reach the surface (a reference with a gap at its centre line, or one that sits off centre). It could re-check the whole mesh about 20 times a second while in Edit Mode.
 - Internal: the preview geometry of Grid Fill, Bridge and Pen (grid relaxing, bridge rows, pen rings and their width cap) is worked out in `fills.py` and tested on a sphere without a viewport. No change to what the tools build.
 - Internal: snapping, surface normals, ray hits, the mirror plane and their tolerances now live in `surface.py`, shared by the drawing tool and Live Conform (one BVH tree instead of two). The tolerances themselves are unchanged.
+- In Blender 4.2, opening another file after you had drawn could crash Blender in rare cases. The tint left the old scene behind in a place where Blender still looked for it.
 
 ## 0.8.5
 - Mirror and Surface Offset only add their modifiers to a mesh Retopo Draw has worked on. Before, changing them with an unrelated mesh active put the modifiers on that mesh.

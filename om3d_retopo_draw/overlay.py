@@ -212,7 +212,8 @@ def draw_mesh(context, rv3d, s, obj, g):
         draw._lines(vc["edges"], 2.0, (*s.edge_color, s.edge_opacity))
         draw._lines(vc["gedges"], 1.0, (*s.edge_color, s.edge_opacity * 0.35))
     # vertex select mode: unselected verts on top of the tint, in Blender's vertex color
-    if len(vc["verts"]) and context.tool_settings.mesh_select_mode[0]:
+    # (not context.tool_settings: with that, Blender 4.2's bpy.context holds on to the scene, even after it's freed)
+    if len(vc["verts"]) and context.scene.tool_settings.mesh_select_mode[0]:
         th = context.preferences.themes[0].view_3d
         size = th.vertex_size * 2.0 * context.preferences.system.ui_scale
         draw._points(vc["verts"], max(size, 4.0), (*th.vertex, 1.0))

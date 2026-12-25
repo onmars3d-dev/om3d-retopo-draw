@@ -224,6 +224,15 @@ class FollowTest(OverlayCase):
         drawn = self.draw()
         self.assertEqual((drawn.tris, drawn.lines, drawn.points), ([], [], []))
 
+    def test_it_leaves_nothing_behind_in_the_context(self):
+        """Blender 4.2 keeps the scene in bpy.context once its tool_settings were read. After opening
+        another file that is freed memory, and the next evaluated_get() could crash Blender."""
+        scenes.activate(self.retopo)
+        scenes.mode("EDIT")
+        bpy.ops.mesh.select_all(action="DESELECT")
+        self.assertTrue(self.draw().points)
+        self.assertIsNone(bpy.context.id_data)
+
 
 class BackfaceCullingTest(OverlayCase):
     def in_view(self, points):
