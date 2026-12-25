@@ -183,10 +183,11 @@ class Surface:
         if dp.length < 1e-6:
             return p
         dp.normalize()
-        origin = self.inv @ (p - dp * self._reach)
-        dl = (self.inv.to_3x3() @ dp).normalized()
+        # exactly in the plane: a tiny bit next to it, a ray can slip through between the faces on both sides
+        o, dl = self.inv @ (p - dp * self._reach), self.inv.to_3x3() @ dp
+        o[axis] = dl[axis] = 0.0
+        dl = _ray_direction(dl)
         best, best_d = None, None
-        o = origin
         for _ in range(8):  # walk the hits along the in-plane ray, keep the one nearest p
             loc, _n, _i, _dist = self.bvh.ray_cast(o, dl)
             if loc is None:
@@ -195,7 +196,7 @@ class Surface:
             dd = (wl - p).length
             if best_d is None or dd < best_d:
                 best, best_d = wl, dd
-            o = loc + dl * 1e-5
+            o = loc + dl * self.conform_eps  # past this face, in whatever units the reference is
         if best is None:
             return p
         return self.to_plane(best, axis)

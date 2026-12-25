@@ -4,6 +4,7 @@ drawn over the line would lie on top of it."""
 import math
 
 import bpy
+from mathutils import Vector
 
 import scenes
 from test_session import SessionCase
@@ -244,6 +245,55 @@ class SnapTest(CenterLineCase):
         self.assertEqual(len(self.session.bm.verts), 4 + 3 + 1)
         self.session.drag((0, 60), (0, 104))
         self.assertEqual(self.on_the_line(), [110])
+
+
+class LineOnTheModelTest(SessionCase):
+    """Dots next to the center line go onto it, and there they are on the surface."""
+
+    def start(self, verts, faces, eye, turn=(0, 0, 0), scale=1.0):
+        self.tearDown()
+        self.s = scenes.reset()
+        self.ref = self.s.reference = scenes.mesh("Head", [[c / scale for c in v] for v in verts], faces)
+        self.ref.scale, self.ref.rotation_euler = [scale] * 3, turn
+        self.ref.select_set(False)
+        bpy.context.view_layer.update()
+        self.s.mirror, self.s.pick_radius = True, 4      # so the dots can be close together
+        self.session = scenes.Session()
+        self.session.start()
+        self.session.look(scenes.perspective_view(eye))
+
+    def dots(self, *places):
+        """Click 4 px to the right of these places on the reference. Returns where the dots are, on the unscaled one."""
+        to_world, scale = self.ref.matrix_world, self.ref.scale.x
+        for co in places:
+            there = self.session._screen(to_world @ (Vector(co) / scale)) - scenes.pixel((0, 0))
+            self.session.click(there + Vector((4, 0)))
+        return [(to_world.inverted() @ v.co) * scale for v in self.session.bm.verts]
+
+    def test_on_a_ridge_of_a_reference_that_is_turned(self):
+        """The bridge of a nose, with a row of edges of the reference along it."""
+        verts = [(x, abs(x), -1.2 + 0.1 * j) for j in range(25) for x in (-1, 0, 1)]
+        faces = [(3 * j + i, 3 * j + i + 1, 3 * j + i + 4, 3 * j + i + 3) for j in range(24) for i in (0, 1)]
+        for turn in ((0.4, 0.3, 0.5), (0.5, 0.0, 0.3), (0.0, 0.2, 0.0)):
+            for eye in ((0, -4, 0), (1.5, -3.5, 1.0), (-1.0, -3.5, -1.2)):
+                with self.subTest(turn=turn, eye=eye):
+                    self.start(verts, faces, eye, turn)
+                    dots = self.dots(*((0, 0, i / 28) for i in range(-30, 31)))
+                    self.assertGreater(len(dots), 55)
+                    self.assertEqual([d for d in dots if max(abs(d.x), abs(d.y)) > ON], [])
+
+    def test_with_the_nose_in_front(self):
+        """Seen from the side. In the plane of the line the nose is in front of the lip, in whatever units."""
+        box = [(x, y, z) for x in (-0.1, 0.1) for y in (-0.5, -0.3) for z in (-0.5, 0.5)]
+        verts = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)] + box
+        faces = [(0, 1, 2, 3)] + [tuple(4 + i for i in f) for f in (
+            (0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))]
+        for scale in (1.0, 0.01, 0.001):
+            with self.subTest(scale=scale):
+                self.start(verts, faces, (3, -3, 0), scale=scale)
+                dots = self.dots(*((0, 0, z / 10) for z in (-4, -2, 0, 2, 4)))
+                self.assertEqual(len(dots), 5)
+                self.assertEqual([d for d in dots if max(abs(d.x), abs(d.y)) > ON], [])
 
 
 class ExtendTest(CenterLineCase):
