@@ -54,9 +54,10 @@ class TopoSymmetryMixin:
     def _near_plane_px(self, world):
         return abs(self._plane_px(world)) <= self.settings.weld_radius
 
-    def _snap_in_plane(self, world):
-        """Surface point on the mirror plane near `world` (a point on the plane)."""
-        return self.surface.snap_in_plane(world, self._axis(), self._view_dir)
+    def _snap_in_plane(self, world, beside=None):
+        """Surface point on the mirror plane near `world`, on the layer that this is on. When it isn't on the
+        surface itself, `beside` is a point next to it that is."""
+        return self.surface.snap_in_plane(world, self._axis(), self._view_dir, beside)
 
     def _view_dir(self, world):
         """Direction the viewer looks along at a world point."""
@@ -180,7 +181,8 @@ class TopoSymmetryMixin:
             if on and len(row) > 1:
                 a, b = self._plane_coord(row[before]), self._plane_coord(row[end])
                 t = a / (a - b) if a != b else 1.0
-                row[end] = self._snap_in_plane(row[before].lerp(row[end], t if 0.5 < t < 2.0 else 1.0))
+                straight = row[before].lerp(row[end], t if 0.5 < t < 2.0 else 1.0)
+                row[end] = self._snap_in_plane(straight, row[end])
         return [self._snap_in_plane(p) if self._plane_coord(p) * side < 0.0 else p for p in row]
 
     # ------------------------------------------------------------ live snapping

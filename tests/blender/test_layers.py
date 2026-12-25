@@ -5,6 +5,7 @@ A straight line between two verts on the outside runs under it, and so does the 
 wall that is soon nearer to the inside. What you make still has to stay on the outside, and look outwards.
 When you work on the inside of the wall it has to stay there. And in a hollow the straight line runs in front of
 the surface: then the nearest place is right, and the layer behind it isn't."""
+import math
 import unittest
 
 import bmesh
@@ -23,11 +24,16 @@ def ball(wall, gap=GAP):
     outer, inner = scenes.sphere("Helmet", sub=5), scenes.sphere("Inside", radius=1.0 - gap, sub=5)
     if wall:
         inner.data.flip_normals()
-    inner.select_set(True)
-    scenes.activate(outer)
-    inner.select_set(True)
+    return joined(outer, inner)
+
+
+def joined(first, *others):
+    """One mesh of them all"""
+    scenes.activate(first)
+    for obj in others:
+        obj.select_set(True)
     bpy.ops.object.join()
-    return outer
+    return first
 
 
 def bowl(wall=True):
@@ -44,6 +50,16 @@ def bowl(wall=True):
     return ref
 
 
+def strap(radius=1.05):
+    """A narrow band around the ball, right on the center line and a bit off the surface"""
+    n = 64
+    turns = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
+    corners = (-0.01, radius), (0.01, radius), (0.01, radius + 0.01), (-0.01, radius + 0.01)
+    return scenes.mesh("Strap", [(x, r * c, r * s) for c, s in turns for x, r in corners],
+                       [(4 * i + j, 4 * i + (j + 1) % 4, 4 * ((i + 1) % n) + (j + 1) % 4, 4 * ((i + 1) % n) + j)
+                        for i in range(n) for j in range(4)])
+
+
 def inside_out(ref):
     """All its faces show you their back. Blender doesn't tell, unless you look at Face Orientation."""
     ref.data.flip_normals()
@@ -53,6 +69,7 @@ def inside_out(ref):
 class LayersCase(unittest.TestCase):
     """On the outside of a helmet with a thin wall."""
     radius, looks = 1.0, 1.0        # of the layer to work on, and 1 when it looks outwards
+    mirror = False
 
     def reference(self):
         return ball(wall=True)
@@ -60,6 +77,7 @@ class LayersCase(unittest.TestCase):
     def setUp(self):
         self.s = scenes.reset()
         self.s.reference = self.reference()
+        self.s.mirror = self.mirror
         self.session = Session()
         self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
 
@@ -152,11 +170,64 @@ class ToolsTest(LayersCase):
         self.assertOnTheLayer(8, 3)
 
 
+class CenterLineTest(LayersCase):
+    """With Mirror on, what you take past the center line ends on it. From 15 cm past it, the way straight back
+    leads more than 1 cm under the outside, so the inside is nearer there."""
+    mirror = True
+
+    def assertOnTheLine(self, on_it, verts, faces):
+        self.assertOnTheLayer(verts, faces)
+        self.assertEqual(sum(abs(v.co.x) < 1e-4 for v in self.session.bm.verts), on_it)
+
+    def test_extending_an_edge_past_it(self):
+        for past in (10, 30, 60, 100):
+            for keys in ({"alt": True}, {"alt": True, "ctrl": True}):
+                with self.subTest(past=past, keys=keys):
+                    self.quad(-120, -50)
+                    self.session.drag((-50, 0), (past, 0), **keys)
+                    self.assertOnTheLine(2, 6, 2)
+                    self.tearDown()
+                    self.setUp()
+
+    def test_moving_an_edge_past_it(self):
+        self.quad(-120, -50)
+        self.session.drag((-50, 0), (60, 0))
+        self.assertOnTheLine(2, 4, 1)
+
+    def test_moving_a_vert_past_it(self):
+        self.quad(-120, -50)
+        self.session.drag((-50, 50), (60, 50))
+        self.assertOnTheLine(1, 4, 1)
+
+    def test_a_vert_on_it_slides_along_it(self):
+        self.quad(-60, 0)
+        self.session.drag((0, 50), (60, 80))
+        self.assertOnTheLine(2, 4, 1)
+
+    def test_a_strip_at_an_angle(self):
+        self.s.strip_width = 90
+        self.session.drag((-140, -100), (60, 100), steps=30, alt=True)
+        self.assertOnTheLine(2, 6, 2)
+
+    def test_a_pen_strip_at_an_angle(self):
+        self.session.send("D", "PRESS", (-140, -100))
+        self.session.drag((-140, -100), (60, 100), steps=30)
+        self.session.send("D", "RELEASE", (60, 100))
+        while self.session.pen["segments"] > 2:
+            self.session.send("WHEELDOWNMOUSE", ctrl=True)
+        self.session.send("RET")
+        self.assertOnTheLine(2, 6, 2)
+
+
 class ToolsOnAJacketTest(ToolsTest):
     """Over a shirt. Both look outwards."""
 
     def reference(self):
         return ball(wall=False)
+
+
+class CenterLineOnAJacketTest(CenterLineTest):
+    reference = ToolsOnAJacketTest.reference
 
 
 class ToolsOnTheInsideTest(ToolsTest):
@@ -167,12 +238,57 @@ class ToolsOnTheInsideTest(ToolsTest):
         return bowl()
 
 
+class CenterLineOnTheInsideTest(CenterLineTest):
+    radius, looks = ToolsOnTheInsideTest.radius, ToolsOnTheInsideTest.looks
+    reference = ToolsOnTheInsideTest.reference
+
+
 class ToolsInAHollowTest(ToolsTest):
     """Two layers where the model is hollow. Both look at you."""
     radius, looks = 1.0 - GAP, -1.0
 
     def reference(self):
         return bowl(wall=False)
+
+
+class CenterLineInAHollowTest(CenterLineTest):
+    radius, looks = ToolsInAHollowTest.radius, ToolsInAHollowTest.looks
+    reference = ToolsInAHollowTest.reference
+
+
+class CenterLineUnderAStrapTest(LayersCase):
+    """There's one more layer on the center line than next to it, in front and behind."""
+    mirror = True
+
+    def reference(self):
+        return joined(ball(wall=True), strap())
+
+    def test_extending_an_edge_past_it(self):
+        self.quad(-120, -50)
+        self.session.drag((-50, 0), (100, 0), alt=True)
+        self.assertOnTheLayer(6, 2)
+
+
+class CenterLineBehindANoseGuardTest(CenterLineUnderAStrapTest):
+    """The same on the inside of the helmet, with the strap in front of the opening."""
+    radius, looks = ToolsOnTheInsideTest.radius, ToolsOnTheInsideTest.looks
+
+    def reference(self):
+        return joined(bowl(), strap())
+
+
+class CenterLineOfANeckTest(LayersCase):
+    """With a shirt and a jacket on. Near its outline you're past the skin, so there are fewer layers than in the
+    middle."""
+    mirror, radius = True, 0.3
+
+    def reference(self):
+        return joined(*(scenes.sphere("Neck", radius=r, sub=5) for r in (0.3, 0.28, 0.26)))
+
+    def test_extending_an_edge_past_it(self):
+        self.quad(-50, -20, -15, 15)
+        self.session.drag((-20, 0), (54, 0), alt=True)
+        self.assertOnTheLayer(6, 2)
 
 
 class ToolsOnAHelmetThatIsInsideOutTest(ToolsTest):

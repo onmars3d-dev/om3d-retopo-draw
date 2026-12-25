@@ -254,12 +254,15 @@ class Surface:
         w[axis] = -w[axis]
         return self.mw @ w
 
-    def snap_in_plane(self, world, axis, view_dir):
+    def snap_in_plane(self, world, axis, view_dir, beside=None):
         """Surface point on the mirror plane near `world`, as seen by the viewer.
 
         view_dir: function giving the viewing direction at a world point. The search
         runs along that direction inside the plane, so the result is the centre-line
-        point the artist is looking at, not one on the far side of the reference."""
+        point the artist is looking at, not one on the far side of the reference.
+
+        beside: a point on the surface near there, `world` itself when left out. The result is on the same
+        layer: the outside of a thin wall, or the jacket and not the shirt."""
         p = self.to_plane(world, axis)
         e = Vector((0.0, 0.0, 0.0))
         e[axis] = 1.0
@@ -272,23 +275,51 @@ class Surface:
         if dp.length < 1e-6:
             return p
         dp.normalize()
-        # exactly in the plane: a tiny bit next to it, a ray can slip through between the faces on both sides
-        o, dl = self.inv @ (p - dp * self._reach), self.inv.to_3x3() @ dp
-        o[axis] = dl[axis] = 0.0
-        dl = _ray_direction(dl)
-        best, best_d = None, None
-        for _ in range(8):  # walk the hits along the in-plane ray, keep the one nearest p
-            loc, _n, _i, _dist = self.bvh.ray_cast(o, dl)
+        # From here on all points are local. Those on the plane are exactly on it: a tiny bit next to it, a ray
+        # can slip through between the faces on both sides.
+        at, here = self.inv @ p, self.inv @ (world if beside is None else beside)
+        far = self.inv.to_3x3() @ (dp * self._reach)
+        at[axis] = far[axis] = 0.0
+        hits = self._hits(at, far)
+        if not hits:
+            return p
+        return self.mw @ self._same_layer(hits, at, here, far)[1]
+
+    def _hits(self, point, far):
+        """Where the line through a point meets the surface: [(how far behind the point, place, normal)], all local
+        and seen along `far`, which leads from the point to outside the reference."""
+        way, start, hits = _ray_direction(far), point - far, []
+        for _ in range(64):
+            loc, n, _i, _d = self.bvh.ray_cast(start, way)
             if loc is None:
                 break
-            wl = self.mw @ loc
-            dd = (wl - p).length
-            if best_d is None or dd < best_d:
-                best, best_d = wl, dd
-            o = loc + dl * self.conform_eps  # past this face, in whatever units the reference is
-        if best is None:
-            return p
-        return self.to_plane(best, axis)
+            hits.append(((loc - point).dot(way), loc, n))
+            start = loc + way * self.conform_eps  # past this face, in whatever units the reference is
+        return hits
+
+    def _same_layer(self, hits, at, here, far):
+        """Which of these hits on the line through `at`, a point on the mirror plane, is on the layer that `here` is
+        on? Under a round surface `at` is soon nearer to the inside of a thin wall, or to the shirt than the jacket."""
+        def nearest(some, depth):
+            return min(some, key=lambda hit: abs(hit[0] - depth))
+        over, first = here - at, nearest(hits, 0.0)
+        near = [hit for hit in hits if abs(hit[0] - first[0]) <= over.length]
+        if len(near) == 1:
+            return first  # there's no other layer that it could be on
+        way, out = far.normalized(), self.bvh.find_nearest(here)[1]
+        if self._outwards:  # it looks the same way there
+            near = [hit for hit in near if hit[2].dot(way) * out.dot(way) > 0.0] or near
+        # The surface crosses the plane at a right angle, so it gets about half as far as the slope at `here` leads.
+        aim = (over.dot(way) + over.dot(out) / (out.dot(way) or 1e-9)) / 2.0
+        # As many layers are in front of it as in front of `here`, and as many behind it. That gives two of them
+        # when a loose part is in the way on one of the lines, and with more in the way it tells nothing.
+        own = self._hits(here, far)
+        if own:
+            i = own.index(nearest(own, 0.0))
+            counted = [hits[n] for n in (i, i + len(hits) - len(own)) if 0 <= n < len(hits)]
+            if counted and all(hit in near for hit in counted):
+                near = counted
+        return nearest(near, aim)
 
     def snap_keep_seam(self, world, axis, *ends):
         """Nearest surface point, see snap; a point that is on the mirror plane stays on it.
