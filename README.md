@@ -4,6 +4,10 @@ A Blender add-on for drawing retopology straight onto a high-poly reference mesh
 
 Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
+![Blender's viewport in Retopo Draw mode: a grey monkey head mostly covered in blue quads, with light blue dots on the bare part and a green preview quad next to them](docs/images/retopo-draw-mode.png)
+
+*Drop dots on the high poly, hold Shift, and the green preview shows the quad your click will make.*
+
 ## Requirements
 
 - Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3)
@@ -24,6 +28,10 @@ If you have version 0.8.4 or older, turn it off or uninstall it first. Blender s
 3. Click on the surface to drop dots, then hold Shift and click between four dots or verts to fill a quad.
 4. Press Esc, Enter or right-click to leave the mode.
 
+![The grey high-poly monkey head with its dense triangles on the left, the blue retopo with far fewer faces on the right](docs/images/monkey-before-after.jpg)
+
+*Left, the reference with 23,616 triangles. Right, the retopo I drew on it: 962 faces with Mirror on.*
+
 To carry on later, select the retopo mesh and click Retopo Draw again. Reference has to show the high poly you drew it on. If you picked another one, you get a new mesh for that one, and the mesh you had selected stays as it is.
 
 If you already have a retopo you started by hand or in another tool, select it and go into Edit Mode before you click Retopo Draw. You only need to do that the first time. A mesh with faces that you haven't drawn on before is left alone in Object Mode, so you can't end up drawing into a prop that was still selected.
@@ -31,6 +39,12 @@ If you already have a retopo you started by hand or in another tool, select it a
 ## Controls in Retopo Draw mode
 
 The extend key is Alt by default and can be switched to Tab in the panel. Do that if you turn the view with Alt, as in Blender's Industry Compatible keymap: Alt with a mouse button then does what it always does in Blender. The key is written as Alt below.
+
+| ![A green preview quad between the border of the mesh and a light blue dot](docs/images/fill-quads.png) | ![A new row of quads pulled out of the border, its outer edge in orange](docs/images/extend-border.png) |
+| :---: | :---: |
+| Shift+LMB fills a quad between dots and verts | Alt+MMB drag extends the whole border loop |
+| ![A finished strip of quads on top of the head and an orange stroke for the next one](docs/images/quad-strip.png) | ![A yellow preview line running through a row of quads](docs/images/insert-loop.png) |
+| Alt+LMB drag draws a quad strip | Ctrl+LMB inserts an edge loop |
 
 **Off the mesh**
 
