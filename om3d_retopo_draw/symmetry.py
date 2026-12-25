@@ -85,6 +85,13 @@ class TopoSymmetryMixin:
             out[v] = (locked, 0.0 if locked else (1.0 if c > 0 else -1.0))
         return out
 
+    def _allowed(self, world, locked, side):
+        """May a vert with this _mirror_state go here? One on the plane stays on it, the others on their side."""
+        if not self._mirror_on():
+            return True
+        c = self._plane_coord(world)
+        return abs(c) <= self._plane_eps if locked else c * side >= -self._plane_eps
+
     def _mirror_fix_new(self, verts, side=0.0):
         """New geometry (strips, pens, fills): snap verts close to the plane onto it, and those that
         are past it when they belong on one side."""
@@ -190,8 +197,9 @@ class TopoSymmetryMixin:
         self.snap_pts = []
         self.snap_segs = []
 
-    def _snap_find(self, sp, used=()):
-        """Snap target for screen point sp: ('vert', u) or ('edge', e, t), or None."""
+    def _snap_find(self, sp, mirror, used=()):
+        """Snap target for screen point sp: ('vert', u) or ('edge', e, t), or None. mirror: the vert's
+        _mirror_state."""
         r, sees = self.settings.weld_radius, self.snap_sees
         near = []
         for u, c in self.snap_verts.items():
@@ -199,7 +207,7 @@ class TopoSymmetryMixin:
             if d <= r:
                 near.append((d, u))
         for _d, u in sorted(near, key=lambda n: n[0]):
-            if u.is_valid and u not in used and sees(u):
+            if u.is_valid and u not in used and self._allowed(self._to_world(u), *mirror) and sees(u):
                 return ("vert", u)
         near = []
         for e, pa, pb in self.snap_edges:
@@ -207,11 +215,15 @@ class TopoSymmetryMixin:
             if d <= r and 0.08 < t < 0.92:
                 near.append((d, t, e))
         for _d, t, e in sorted(near, key=lambda n: n[0]):
-            if e.is_valid and (sees(e.verts[0]) or sees(e.verts[1])):
+            if (e.is_valid and self._allowed(self._on_edge(e, t), *mirror)
+                    and (sees(e.verts[0]) or sees(e.verts[1]))):
                 return ("edge", e, t)
         return None
 
-    def _snap_beside(self, world, used=()):
+    def _on_edge(self, e, t):
+        return self._to_world(e.verts[0]).lerp(self._to_world(e.verts[1]), t)
+
+    def _snap_beside(self, world, mirror, used=()):
         """The same for a vert that went along the surface, see _slide, and may be out of sight: what
         counts then is what it's next to there, not what you see in front of it."""
         r, sp = self.settings.weld_radius, self._screen(world)
@@ -220,7 +232,8 @@ class TopoSymmetryMixin:
         side = view3d_utils.region_2d_to_location_3d(self.region, self.rv3d, sp + Vector((r, 0.0)), world)
         reach = (side - world).length * 2.0  # it can be steep there
         verts = [((self._to_world(u) - world).length, u) for u, c in self.snap_verts.items()
-                 if (c - sp).length <= r and u.is_valid and u not in used]
+                 if (c - sp).length <= r and u.is_valid and u not in used
+                 and self._allowed(self._to_world(u), *mirror)]
         d, u = min(verts, key=lambda n: n[0], default=(None, None))
         if u is not None and d <= reach:
             return ("vert", u)
@@ -228,7 +241,7 @@ class TopoSymmetryMixin:
         for e, pa, pb in self.snap_edges:
             if core.segment_param(sp, pa, pb)[0] <= r and e.is_valid:
                 d, t = core.segment_param(world, *(self._to_world(v) for v in e.verts))
-                if d <= reach and 0.08 < t < 0.92:
+                if d <= reach and 0.08 < t < 0.92 and self._allowed(self._on_edge(e, t), *mirror):
                     edges.append((d, t, e))
         d, t, e = min(edges, key=lambda n: n[0], default=(None, None, None))
         return None if e is None else ("edge", e, t)

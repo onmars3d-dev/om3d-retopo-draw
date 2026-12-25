@@ -133,10 +133,10 @@ class TopoEditMixin:
             if s is None or not v.is_valid:
                 continue
             if starts is None:
-                hit, target = None, self._snap_find(s + delta, used)
+                hit, target = None, self._snap_find(s + delta, (locked, side), used)
             else:
                 hit = self._slide(starts[i], delta)
-                target = None if hit is None else self._snap_beside(hit, used)
+                target = None if hit is None else self._snap_beside(hit, (locked, side), used)
             if self._snap_apply(v, target):
                 if target[0] == "vert":
                     used.add(target[1])

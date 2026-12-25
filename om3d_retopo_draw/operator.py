@@ -567,7 +567,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return
         sp = self.mouse + self.drag_offset
         self._snap_reset_marks()
-        if not self._snap_apply(v, self._snap_find(sp)):
+        if not self._snap_apply(v, self._snap_find(sp, self.drag_mirror)):
             hit = self._ray_ref(sp)
             if hit is not None:
                 v.co = self._to_local(hit)
@@ -642,6 +642,12 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         verts, closed = self.hover_chain
         if not all(v.is_valid for v in verts) or len(verts) < 2:
             return
+        st = self._mirror_state(verts)
+        if st and all(locked for locked, _side in st.values()):  # on the center line
+            if self.ext_edge.link_faces:
+                self._warn("EXTEND: with Mirror on, the mirrored half goes on from the center line")
+                return
+            st = {}  # a loose row of edges
         res = core.extrude_chain(self.bm, verts, closed)
         if res is None:
             return
@@ -653,7 +659,6 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         }
         self.press_mouse = self.mouse.copy()
         self.start_new = new
-        st = self._mirror_state(verts)
         self.ext["mirror"] = [st.get(v, (False, 0.0)) for v in verts]
         self._snap_begin(set(verts) | set(new))
         self._commit()

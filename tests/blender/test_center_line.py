@@ -200,6 +200,76 @@ class PenTest(CenterLineCase):
         self.assertOnOneSide(-1)
 
 
+class SnapTest(CenterLineCase):
+    """What a dragged vert snaps to doesn't take it off the line, or over it."""
+
+    def setUp(self):
+        super().setUp()
+        self.quad(-60, 0, 60, 110)
+        self.s.weld_radius = 4      # so these get a place next to the line
+        self.quad(-60, -9, -80, -30)
+        self.session.click((9, 0))
+        self.s.weld_radius = 12
+        self.assertEqual(self.on_the_line(), [60, 110])
+
+    def on_the_line(self):
+        """The height of the verts that are on it, in px."""
+        return sorted(round(v.co.z * scenes.PX) for v in self.session.bm.verts if abs(v.co.x) < ON)
+
+    def test_a_vert_on_the_line_stays_on_it(self):
+        self.session.drag((0, 60), (0, -25))
+        self.assertEqual(self.on_the_line(), [-25, 110])
+        self.session.drag((0, -25), (0, 3))          # the same with the dot on the other side
+        self.assertEqual(self.on_the_line(), [3, 110])
+
+    def test_nor_next_to_an_edge(self):
+        self.session.drag((0, 60), (0, -55))
+        self.assertEqual(self.on_the_line(), [-55, 110])
+
+    def test_an_edge_you_move_or_extend(self):
+        for keys, there in (({}, [-25, 110]), ({"alt": True}, [-25, 60, 110])):
+            with self.subTest(**keys):
+                self.session.drag((-30, 60), (-30, -25), **keys)
+                self.assertEqual(self.on_the_line(), there)
+                self.tearDown()
+                self.setUp()
+
+    def test_a_vert_next_to_the_line_does_not_go_over_it(self):
+        self.session.drag((-60, 60), (13, 0))
+        self.assertEqual(self.on_the_line(), [0, 60, 110])
+
+    def test_on_the_line_verts_still_join(self):
+        self.session.drag((-9, -30), (-4, 58))
+        self.assertEqual(self.on_the_line(), [60, 110])
+        self.assertEqual(len(self.session.bm.verts), 4 + 3 + 1)
+        self.session.drag((0, 60), (0, 104))
+        self.assertEqual(self.on_the_line(), [110])
+
+
+class ExtendTest(CenterLineCase):
+    def test_a_border_on_the_line_is_closed_already(self):
+        """By the mirrored half. A new face there could only lie flat on the line."""
+        self.quad(-60, 0, 0, 50)
+        for keys in ({}, {"ctrl": True}):
+            self.session.drag((0, 25), (30, 45), alt=True, **keys)
+            self.assertEqual((len(self.session.bm.verts), len(self.session.bm.faces)), (4, 1))
+            self.assertIn("center line", self.session.reports.pop())
+
+    def test_a_row_of_edges_on_the_line_goes_to_either_side(self):
+        """The pen makes one, with its rings at 0."""
+        for x in (-40, 40):
+            with self.subTest(x=x):
+                bm = self.session.bm
+                low, high = (bm.verts.new(self.session._ray_ref(scenes.pixel(xy))) for xy in ((0, 0), (0, 50)))
+                bm.edges.new((low, high))
+                self.session._commit()
+                self.session.drag((0, 25), (x, 25), alt=True)
+                self.assertOnOneSide(math.copysign(1, x))
+                self.assertAlmostEqual(max(map(abs, self.across())), 0.2, delta=0.01)
+                self.tearDown()
+                self.setUp()
+
+
 class FillTest(CenterLineCase):
     def test_dots_on_both_sides(self):
         """There's no face between them, and it says why."""
