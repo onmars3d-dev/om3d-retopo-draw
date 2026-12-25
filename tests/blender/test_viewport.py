@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What is around the drawing: Blender's own panels and gizmos in the viewport, Quad View, the
 status bar, and an undo that reads the whole file state again."""
+import math
 import types
 
 import bpy
@@ -74,6 +75,64 @@ class NavigationGizmoTest(ViewportCase):
         self.assertFalse(self.goes_to_blender(self.ZOOM))
 
 
+class PreviewTest(ViewportCase):
+    """You go from a preview to Blender's panels, and back."""
+    PANEL = (400, 0)
+
+    def setUp(self):
+        super().setUp()
+        self.session.start()
+        self.region("UI", 720, 0, 280, 748)
+
+    def pen(self):
+        ring = [(80 * math.cos(math.radians(a)), 80 * math.sin(math.radians(a))) for a in range(0, 360, 10)]
+        self.session.send("D", "PRESS", ring[0])
+        self.session.send("LEFTMOUSE", "PRESS", ring[0])
+        for xy in ring:
+            self.session.move(xy)
+        self.session.send("LEFTMOUSE", "RELEASE", ring[-1])
+        self.session.send("D", "RELEASE", ring[-1])
+        self.assertEqual(self.session.state, "PEN_EDIT")
+
+    def grid_fill(self):
+        self.pen()
+        self.session.send("RET", "PRESS", (0, 0))
+        self.session.click((0, 0), shift=True)
+        self.assertEqual(self.session.state, "GRID")
+
+    def test_the_mouse_works_there(self):
+        for preview in (self.pen, self.grid_fill):
+            with self.subTest(preview.__name__):
+                preview()
+                before = self.session.state, self.verts()
+                for event in (("MOUSEMOVE", "NOTHING"), ("LEFTMOUSE", "PRESS"), ("LEFTMOUSE", "RELEASE"),
+                              ("RIGHTMOUSE", "PRESS"), ("RIGHTMOUSE", "RELEASE")):
+                    self.assertEqual(self.session.send(*event, self.PANEL), {"PASS_THROUGH"}, event)
+                self.assertEqual(self.session.send("WHEELUPMOUSE", "PRESS", self.PANEL, ctrl=True), {"PASS_THROUGH"})
+                self.assertEqual((self.session.state, self.verts()), before)
+                self.session.send("RET", "PRESS", self.PANEL)       # keys are for the preview
+                self.assertEqual(self.session.state, "IDLE")
+                self.assertGreater(self.verts(), before[1])
+
+    def test_what_it_builds_on_is_gone(self):
+        self.grid_fill()
+        self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})           # Edit > Undo
+        self.session.send("WHEELUPMOUSE", "PRESS", (0, 0), ctrl=True)
+        self.assertEqual((self.session.state, self.session.preview_lines), ("IDLE", None))
+        self.session.click((0, 0))
+        self.assertEqual(self.verts(), 1)
+
+    def test_mirror_was_switched(self):
+        """A pen loop over the center line isn't what you want any more."""
+        for name, value in (("mirror", True), ("mirror_axis", "Z")):
+            with self.subTest(name):
+                self.pen()
+                setattr(self.s, name, value)
+                self.session.move(self.PANEL)
+                self.assertEqual((self.session.state, self.session.preview_lines), ("IDLE", None))
+                self.assertIn("Mirror", self.session.reports.pop())
+
+
 class QuadViewTest(ViewportCase):
     def test_a_dot_lands_under_the_mouse_in_every_view(self):
         self.session.start()
@@ -94,6 +153,16 @@ class QuadViewTest(ViewportCase):
         vert, = self.session.bm.verts
         self.assertAlmostEqual(vert.co.x, 0.5, places=2)
         self.session.send("LEFTMOUSE", "RELEASE", (600, 0))
+
+    def test_a_preview_goes_along(self):
+        self.session.start()
+        self.region("WINDOW", 1000, 0, scenes.W, scenes.H)
+        self.session.send("D", "PRESS", (-100, 0))
+        self.session.drag((-100, 0), (100, 0))
+        self.assertEqual(self.session.state, "PEN_EDIT")
+        ends = self.session.pen["ctrl"]
+        self.session.drag((1000 + 100, 0), (1000 + 100, 60))        # the same place in the second view
+        self.assertAlmostEqual(ends[-1].z, 0.3, places=2)
 
     def test_a_view_that_was_closed_is_not_used_again(self):
         self.session.start()

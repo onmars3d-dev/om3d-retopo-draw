@@ -5,6 +5,7 @@ from . import core
 from . import fills
 
 TOOL_STATES = {"PEN_STROKE", "PEN_EDIT", "PEN_DRAG", "GRID", "BRIDGE"}
+PREVIEWS = {"PEN_EDIT", "GRID", "BRIDGE"}  # no mouse button is down in these
 WHEEL = {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}
 PEN_STEPS = 12
 SIDE_NAMES = {True: {"CENTER": "center", "IN": "inside", "OUT": "outside"},
@@ -36,6 +37,22 @@ class TopoToolsMixin:
         self.preview_lines = None
         self.preview_pts = None
         self.preview_hot = None
+
+    def _preview_start(self, state, verts=()):
+        self.state = state
+        self.made_for = verts, self._mirror_plane()
+
+    def _tool_alive(self):
+        """Is what the preview was made for still there? You can undo or switch Mirror in Blender's panels."""
+        if self.state not in PREVIEWS:
+            return True
+        verts, mirror = self.made_for
+        if mirror == self._mirror_plane() and all(v.is_valid for v in verts):
+            return True
+        self._tool_clear()
+        self._warn("The mesh or Mirror was changed, so the preview is gone: start it again")
+        self.area.tag_redraw()
+        return False
 
     def _warn(self, msg):
         self.hint = msg
@@ -91,6 +108,11 @@ class TopoToolsMixin:
     def _modal_tool(self, event):
         st = self.state
         et = event.type
+        if (st in PREVIEWS and (et in self.MOVE_EVENTS or et in WHEEL or et in {"LEFTMOUSE", "RIGHTMOUSE"})
+                and not self._in_viewport(event)):
+            if event.value == "PRESS":
+                self.keys_shown = None
+            return {"PASS_THROUGH"}  # to Blender's panels and its navigation gizmo
         if et in WHEEL and (event.ctrl or event.shift or event.alt) and st != "PEN_STROKE":
             self._tool_wheel(event, 1 if et == "WHEELUPMOUSE" else -1)
             self.area.tag_redraw()
@@ -246,7 +268,7 @@ class TopoToolsMixin:
         cos = [self._to_world(v) for v in loop]
         span, offset = fills.best_grid_layout(cos)
         self.grid = {"loop": loop, "span": span, "offset": offset}
-        self.state = "GRID"
+        self._preview_start("GRID", loop)
         self._grid_update()
         return True
 
@@ -366,7 +388,7 @@ class TopoToolsMixin:
         alen = fills.polyline_length([mw @ v.co for v in A], span_closed) / max(len(A) - (0 if span_closed else 1), 1)
         rows = max(1, min(64, round(gap / alen))) if alen > 0 else 1
         self.bridge = {"a": A, "b": B, "closed": span_closed, "rows": rows}
-        self.state = "BRIDGE"
+        self._preview_start("BRIDGE", A + B)
         self._bridge_update()
         return True
 
@@ -449,7 +471,7 @@ class TopoToolsMixin:
         self.pen = {"ctrl": ctrl, "closed": closed, "segments": segs, "rings": 1,
                     "ring_w": None, "side": "CENTER", "hot": None, "drag": None,
                     "plane_side": side, "on_plane": ends}
-        self.state = "PEN_EDIT"
+        self._preview_start("PEN_EDIT")
         self._pen_update()
 
     def _pen_update(self):

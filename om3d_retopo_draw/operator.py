@@ -812,7 +812,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             alive = False
         if not alive:
             return self._finish(context)
-        if self.state in TOOL_STATES:
+        if self.state in TOOL_STATES and self._tool_alive():
             return self._modal_tool(event)
         if self.state == "IDLE" and event.type == "MOUSEMOVE":
             # The knife, a loop cut or a G drag keeps the mouse moves to itself until it's done, so none is

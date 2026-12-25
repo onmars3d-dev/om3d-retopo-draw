@@ -25,6 +25,9 @@ class TopoSymmetryMixin:
     def _axis(self):
         return AXES[self.settings.mirror_axis]
 
+    def _mirror_plane(self):
+        return self.settings.mirror_axis if self._mirror_on() else None
+
     def _plane_coord(self, world):
         return self.surface.plane_coord(world, self._axis())
 
