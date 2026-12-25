@@ -270,8 +270,8 @@ def get(context, ref, fresh=False):
     """The Surface for this reference. It is rebuilt when the reference is replaced or
     moved, when forget() was called, or when fresh is True. None when the reference was deleted, or
     when Blender has no mesh for it because it is switched off (hidden with H is fine): see problem()."""
-    if ref.name not in context.scene.objects:
-        return None  # the panel can still hold a deleted one
+    if ref.name not in context.scene.objects or ref.type != "MESH":
+        return None  # the panel can still hold a deleted one, or one that was converted to a curve
     key = _key(ref)
     if fresh or _cache["surface"] is None or _cache["key"] != key:
         try:
@@ -286,6 +286,8 @@ def problem(context, ref):
     """What to tell the artist when there is no Surface for the reference."""
     if ref.name not in context.scene.objects:
         return f"The reference '{ref.name}' isn't in this scene any more. Pick it again"
+    if ref.type != "MESH":
+        return f"The reference '{ref.name}' isn't a mesh any more. Pick another one"
     return f"The reference '{ref.name}' is switched off in the Outliner (monitor icon or collection). Switch it on first"
 
 

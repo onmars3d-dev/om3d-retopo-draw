@@ -11,6 +11,8 @@ import bpy
 
 import scenes
 from om3d_retopo_draw import conform
+from om3d_retopo_draw import surface
+from om3d_retopo_draw.constants import REF_KEY
 
 
 class ConformCase(unittest.TestCase):
@@ -67,6 +69,19 @@ class SwitchedOffTest(ConformCase):
         bpy.context.view_layer.update()
         self.assertAlmostEqual(self.pull_first_vert(-1.3), -1.0, delta=0.02)
         self.assertAlmostEqual(self.verts()[1].co.z, 1.7, places=5)  # was off the surface already
+
+    def test_a_reference_that_is_no_mesh(self):
+        bpy.ops.curve.primitive_bezier_circle_add()
+        del self.retopo[REF_KEY]        # a mesh of its own comes first
+        self.s.reference = bpy.context.object
+        with contextlib.redirect_stderr(self.printed):
+            self.enter_edit_mode()
+            self.s.mirror = self.s.overlay_outside = True
+            self.s.surface_offset = 0.01
+        self.assertAlmostEqual(self.pull_first_vert(-1.3), -1.3, places=5)
+        self.assertEqual(self.printed.getvalue(), "")
+        self.assertIsNone(surface.get(bpy.context, self.s.reference))
+        self.assertIn("isn't a mesh any more", surface.problem(bpy.context, self.s.reference))
 
     def test_conform_selected_and_bridge_selected_say_so(self):
         self.enter_edit_mode()
