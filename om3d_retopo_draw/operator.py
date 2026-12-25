@@ -422,6 +422,14 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             segs += [pts[i], pts[(i + 1) % n]]
         return segs
 
+    def _unless_hidden(self, edge):
+        """The edge, or None when all its faces are hidden with H: deleting or cutting it would change those.
+        You still see such an edge where the faces next to a hidden part were deleted."""
+        if edge is None or not edge.link_faces or core.seen_faces(edge):
+            return edge
+        self.hint = "The faces of this edge are hidden with H (Alt+H shows them)"
+        return None
+
     def _refresh(self, event):
         self._clear_hover()
         self._project_all()
@@ -435,7 +443,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         if ctrl and shift:
             self.delete_mode = True
             self.hint = "DELETE: click or drag across faces   click an edge: whole loop"
-            self.hover_vert, self.hover_edge, self.hover_face = self._pick_any()
+            self.hover_vert, edge, self.hover_face = self._pick_any()
+            self.hover_edge = self._unless_hidden(edge)
             if self.hover_edge is not None:
                 info = self._loop_info(self.hover_edge)
                 self.draw_lines = self._loop_lines(info)
@@ -466,6 +475,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         elif ctrl:
             edge, t = self._pick_visible_edge(s.pick_radius * 2)
             self.hint = "INSERT LOOP: hover an edge, click to cut"
+            edge = self._unless_hidden(edge)
             if edge is not None:
                 t = min(max(t, 0.05), 0.95)
                 if abs(t - 0.5) < 0.12:  # snap to the middle near the center

@@ -109,6 +109,40 @@ class HiddenHalfTest(HiddenCase):
             self.assertEqual(self.shown(), left)
             self.assertHiddenPartIsTheSame()
 
+    def delete_next_to_it(self):
+        """You still see the edges where it begins then, and only hidden faces are left on them."""
+        for y in (-30, 30):
+            self.session.click((-30, y), ctrl=True, shift=True)
+
+    def assertItStays(self, **keys):
+        """Click on such an edge with these keys: nothing happens, and the hint says why."""
+        self.session.click((0, 30), **keys)
+        self.assertEqual(self.shown(), 4)
+        self.assertHiddenPartIsTheSame()
+        self.assertEqual({len(f.verts) for f in self.session.bm.faces}, {4})
+        self.assertIn("Alt+H", self.session.hint)
+
+    def test_delete_an_edge_with_only_hidden_faces(self):
+        self.delete_next_to_it()
+        self.assertItStays(ctrl=True, shift=True)
+
+    def test_cut_an_edge_with_only_hidden_faces(self):
+        self.delete_next_to_it()
+        self.assertItStays(ctrl=True)
+
+    def test_an_edge_with_only_hidden_faces_after_blenders_own_delete(self):
+        for f in self.session.bm.faces:
+            f.select_set(not f.hide and f.calc_center_median().x > -0.3)
+        bpy.ops.mesh.delete(type="FACE")
+        self.assertItStays(ctrl=True, shift=True)
+        self.assertItStays(ctrl=True)
+
+    def test_draw_on_from_an_edge_with_only_hidden_faces(self):
+        self.delete_next_to_it()
+        self.session.drag((0, 30), (-60, 30), alt=True)
+        self.assertEqual(self.shown(), 5)
+        self.assertHiddenPartIsTheSame()
+
 
 class HoleNextToItTest(HiddenCase):
     """On one side of the hole the faces are hidden, and with them that part of its border."""
