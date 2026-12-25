@@ -22,6 +22,11 @@ def _diagonal(ref, space=Matrix()):
     return (bb[6] - bb[0]).length
 
 
+def _scale(matrix):
+    """The largest scale in it. Blender gives negative ones for an object that is mirrored."""
+    return max(abs(c) for c in matrix.to_scale())
+
+
 def _ray_direction(v):
     """`v` normalized, for ray_cast. When the tree picks the faces to test, it takes a ray that is
     less than 1e-7 off an axis as exactly along it, but not when it tests them. An orthographic view
@@ -32,8 +37,7 @@ def _ray_direction(v):
 def mirror_merge_threshold(ref, obj):
     """Merge distance for the Mirror modifier on this retopo mesh: a small part of the reference's size in the
     scene. The modifier measures it in the units of its own mesh, and an import often has a scale of 0.01."""
-    scale = max(obj.matrix_world.to_scale())
-    return max(_diagonal(ref, ref.matrix_world) * 1e-4, 1e-6) / max(scale, 1e-9)
+    return max(_diagonal(ref, ref.matrix_world) * 1e-4, 1e-6) / max(_scale(obj.matrix_world), 1e-9)
 
 
 def conform_eps(ref):
@@ -48,12 +52,11 @@ class Surface:
         self.inv = self.mw.inverted_safe()
         self.nmat = self.mw.to_3x3().inverted_safe().transposed()
         diag = _diagonal(ref)
-        scale = max(self.mw.to_scale())
         # Tolerances. They differ between the two callers and are kept as they were:
         # changing one changes which verts weld to the centre line or get pulled back.
         self.seam_eps = (diag or 1.0) * 1e-5       # modal tool: on the mirror plane
         self.conform_eps = conform_eps(ref)
-        self.guard_eps = max(max(ref.dimensions) / max(scale, 1e-9) * 1e-4, 1e-6)  # modal tool: off the surface
+        self.guard_eps = max(max(ref.dimensions) / max(_scale(self.mw), 1e-9) * 1e-4, 1e-6)  # modal tool: off the surface
         corners = [self.mw @ Vector(c) for c in ref.bound_box]
         self._middle = sum(corners, Vector()) / 8.0
         self._reach = max((c - self._middle).length for c in corners) * 4.0 + 1.0  # longer than any ray across the reference

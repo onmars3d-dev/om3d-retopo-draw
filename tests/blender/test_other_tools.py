@@ -68,6 +68,17 @@ class KeepOnSurfaceTest(SessionCase):
                 self.assertEqual(self.off(), [])
                 self.session.stop()
 
+    def test_a_mirrored_reference(self):
+        """Scaled by -1 on one axis, the way you turn a left hand into a right one."""
+        self.session.stop()
+        self.ref.scale.x = -1.0
+        bpy.context.view_layer.update()
+        self.session.start()
+        self.grab(1, -0.5)
+        self.assertEqual(self.off(), [1])
+        self.session.move((0, 0))
+        self.assertEqual(self.off(), [])
+
     def test_an_add_on_that_shows_your_keys_does_not_switch_it_off(self):
         self.session.ctx.window = bpy.context.window
         scenes.run_operator()

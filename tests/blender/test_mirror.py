@@ -115,7 +115,8 @@ class MergeDistanceTest(unittest.TestCase):
 
     def test_only_the_centre_line_is_welded(self):
         for scales in ({}, {"scale": 0.01}, {"scale": 100.0}, {"parent": 0.01}, {"scale": 100.0, "parent": 0.01},
-                       {"retopo": 0.01}, {"retopo": 100.0}, {"scale": 0.01, "retopo": 0.01}):
+                       {"retopo": 0.01}, {"retopo": 100.0}, {"scale": 0.01, "retopo": 0.01},
+                       {"scale": -1.0}, {"retopo": -1.0}, {"scale": -0.01, "retopo": -0.01}):  # mirrored
             with self.subTest(**scales):
                 self.assertEqual(self.verts_after_the_mirror(**scales), 6 + 8)
 
