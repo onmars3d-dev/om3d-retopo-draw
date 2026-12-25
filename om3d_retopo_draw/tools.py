@@ -22,7 +22,7 @@ class TopoToolsMixin:
         self.pen = None
         self.grid = None
         self.bridge = None
-        self.bridge_a = None
+        self.bridge_a = None  # the border edge you pressed B on first
         self.preview_lines = None
         self.preview_pts = None
         self.preview_hot = None
@@ -88,16 +88,10 @@ class TopoToolsMixin:
         return f
 
     def _refresh_mark(self):
-        a = self.bridge_a
-        if a is None:
-            self.mark_lines = None
-            return
-        e = a[2]
-        if not e.is_valid:
-            self.bridge_a = None
-            self.mark_lines = None
-            return
-        self.mark_lines = [self._to_world(e.verts[0]), self._to_world(e.verts[1])]
+        e = self.bridge_a
+        if e is not None and not (e.is_valid and not e.hide and core.is_open_edge(e)):
+            e = self.bridge_a = None  # not a border any more
+        self.mark_lines = None if e is None else [self._to_world(v) for v in e.verts]
 
     def _pick_border(self):
         s = self.settings
@@ -336,22 +330,20 @@ class TopoToolsMixin:
                 self._warn("BRIDGE: hover a border edge (it highlights) and press B")
                 return True
             return False
-        verts, closed = core.boundary_chain(edge)
-        if self.bridge_a is None:
-            self.bridge_a = (verts, closed, edge)
+        self._refresh_mark()
+        a_edge = self.bridge_a
+        if a_edge is None:
+            self.bridge_a = edge
             self._refresh_mark()
             self.hint = "BRIDGE: hover the facing border edge and press B (Esc cancels)"
-            return True
-        a, a_closed, a_edge = self.bridge_a
-        if not a_edge.is_valid or not all(v.is_valid for v in a):
-            self.bridge_a = None
-            self.mark_lines = None
             return True
         if edge == a_edge:
             self.bridge_a = None
             self.mark_lines = None
             self.hint = ""
             return True
+        # both borders as they are now: the first one can have more verts than when you pressed B on it
+        (a, a_closed), (verts, closed) = core.boundary_chain(a_edge), core.boundary_chain(edge)
         same = set(verts) == set(a)  # e.g. the two arms of a U-shaped border
 
         def idx(chain, e, closed_):
