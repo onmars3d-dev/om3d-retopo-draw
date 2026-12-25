@@ -34,7 +34,7 @@ _state = {
     "restored": set(),   # where all verts are in the undo step that Ctrl+Z went back to, until the baseline is made
     "edit_obj": None,    # name of the object in Edit Mode at the last update
     "snap_saved": {},    # scene uid -> the user's own snapping settings there, restored when conform lets go
-    "running": {},       # operator that is running -> when it showed up, see _tool_at_work
+    "running": {},       # operator that is running -> when it showed up, or None, see _tool_at_work
     "busy": False,
 }
 
@@ -55,14 +55,20 @@ def _topo_running(context):
     return bool(getattr(context.window_manager, "om3d_topo_running", False))
 
 
+def _running(context):
+    """All operators that are running, by address."""
+    return [op.as_pointer() for win in context.window_manager.windows for op in win.modal_operators]
+
+
 def _tool_at_work(context):
     """Is a tool of Blender or of another add-on busy with the mesh (a G drag, an inset)? Not every operator
     that runs is one: the one of an add-on that shows your keys on screen runs all the time, and only
-    listens. A tool showed up in Edit Mode, and nothing else has finished since."""
+    listens. A tool showed up in Edit Mode, and nothing else has finished since. Once something has, that
+    operator is a listener for good (None): what Blender gives us here can look the same again later."""
     wm, obj = context.window_manager, _edited(context)
     now = (obj.name if obj is not None else None, wm.operators[-1].as_pointer() if wm.operators else 0)
-    seen, running = _state["running"], [op.as_pointer() for win in wm.windows for op in win.modal_operators]
-    _state["running"] = {op: seen.get(op, now) for op in running}
+    seen = _state["running"]
+    _state["running"] = {op: now if seen.get(op, now) == now else None for op in _running(context)}
     return now in _state["running"].values()
 
 
@@ -230,6 +236,7 @@ def _after_undo(scene, _depsgraph=None):
     _write_note(scene, _state["snap_saved"].get(scene.session_uid))
     _state["restored"] = set()
     context = bpy.context
+    _state["running"] = dict.fromkeys(_running(context))  # listeners: a tool at work keeps Ctrl+Z to itself
     s, obj = _settings(context), _edited(context)
     if s is not None and s.live_conform and is_retopo(obj, s) and not _topo_running(context):
         _state["restored"] = {key(v.co) for v in bmesh.from_edit_mesh(obj.data).verts}

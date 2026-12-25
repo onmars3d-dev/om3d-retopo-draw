@@ -149,6 +149,23 @@ class UndoTest(ToolsCase):
         self.retopo = bpy.data.objects["Retopo"]
         self.assertAlmostEqual(self.drag_first_vert(-0.4), -1.0, delta=0.02)
 
+    def test_with_an_operator_that_only_listens(self):
+        """See OtherOperatorsTest. Ctrl+Z empties Blender's list of finished operators, so when one like that
+        started with an empty list, it can look as if nothing has finished since."""
+        for start in ("before a tool", "right before Ctrl+Z"):
+            with self.subTest(start):
+                for by in (-0.3, -0.4, -0.5):
+                    self.drag_first_vert(by)
+                self.undo()
+                self.assertFalse(bpy.context.window_manager.operators)
+                scenes.run_operator()
+                if start == "before a tool":
+                    self.pull_first_vert(-1.1)      # that tool is at work, and Live Conform waits
+                    for by in (-0.3, -0.4):
+                        self.drag_first_vert(by)
+                self.undo()
+                self.assertAlmostEqual(self.verts()[0].co.y, -1.0, delta=0.02)
+
     def test_conform_selected_can_be_taken_back(self):
         for i, v in enumerate(self.verts()):
             v.select = i == 1
@@ -194,6 +211,15 @@ class OtherOperatorsTest(ToolsCase):
                     self.drag_first_vert()
                 self.assertAlmostEqual(self.drag_first_vert(), -1.0, delta=0.02)
                 self.assertAlmostEqual(self.verts()[1].co.z, 1.5, places=5)
+
+    def test_an_operator_that_listens_for_a_long_time(self):
+        """Blender only keeps the last operators that have finished, and puts new ones where old ones were."""
+        self.enter_edit_mode()
+        for _ in range(30):
+            scenes.run_operator()
+            self.drag_first_vert()
+        for _ in range(200):
+            self.assertAlmostEqual(self.drag_first_vert(), -1.0, delta=0.02)
 
     def test_it_waits_for_a_tool_that_is_at_work(self):
         self.enter_edit_mode()
