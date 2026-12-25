@@ -30,6 +30,11 @@ def is_border_vert(v):
     return any(len(e.link_faces) < 2 for e in v.link_edges)
 
 
+def seen_faces(e):
+    """The faces of an edge, without those hidden with H."""
+    return [f for f in e.link_faces if not f.hide]
+
+
 def point_in_poly(p, poly):
     x, y = p.x, p.y
     inside = False
@@ -216,23 +221,25 @@ def boundary_chain(edge):
     Follows border edges the way Maya's border loop does: it passes through
     regular border verts (3 edges, 2 of them on the border) and stops at
     corners or poles. Returns (verts, closed). A wire edge or a non-border
-    edge returns just its own two verts.
+    edge returns just its own two verts. What is hidden with H doesn't count,
+    so the edges between it and the rest are a border too, one of their own.
     """
-    nf = len(edge.link_faces)
+    nf = len(seen_faces(edge))
     if nf > 1:
         return list(edge.verts), False
     # border edges pass through 3-edge verts; wire edges (pen edge loops) through 2-edge verts
     valence = 3 if nf == 1 else 2
 
-    def border_edges(v):
-        return [e for e in v.link_edges if len(e.link_faces) == nf]
+    def goes_on(e):
+        return len(seen_faces(e)) == nf and len(e.link_faces) == len(edge.link_faces)
 
     def walk(v, prev):
         out, seen = [], {v}
         while True:
-            if len(v.link_edges) != valence:
+            edges = [e for e in v.link_edges if not e.hide]
+            if len(edges) != valence:
                 return out, False
-            nxt = [e for e in border_edges(v) if e is not prev]
+            nxt = [e for e in edges if e is not prev and goes_on(e)]
             if len(nxt) != 1:
                 return out, False
             e = nxt[0]
@@ -265,10 +272,11 @@ def edge_loop(edge):
     """Edges of the edge loop through an interior edge (Maya style).
 
     At each 4-edge vert the loop continues on the edge that shares no face with
-    the current one; it stops at poles and borders. Returns (edges, closed).
+    the current one; it stops at poles, borders and faces hidden with H.
+    Returns (edges, closed).
     """
     def step(e, v):
-        if len(v.link_edges) != 4:
+        if len(v.link_edges) != 4 or any(f.hide for f in v.link_faces):
             return None
         faces = set(e.link_faces)
         cands = [x for x in v.link_edges if x is not e and not (set(x.link_faces) & faces)]
@@ -324,7 +332,7 @@ def _opposite(edge, face):
 
 
 def edge_ring(edge):
-    """Edge ring through quads. Returns (edges, faces, closed).
+    """Edge ring through quads, as far as they aren't hidden with H. Returns (edges, faces, closed).
 
     faces[i] sits between edges[i] and edges[i+1]; when closed the last
     face sits between edges[-1] and edges[0].
@@ -344,12 +352,12 @@ def edge_ring(edge):
                 break
             seen.add(o)
             es.append(o)
-            nxt = [g for g in o.link_faces if g is not f]
+            nxt = [g for g in seen_faces(o) if g is not f]
             f = nxt[0] if len(nxt) == 1 else None
             e = o
         return es, fs, False
 
-    faces = list(edge.link_faces)
+    faces = seen_faces(edge)
     if not faces:
         return [edge], [], False
     fe, ff, closed = walk(edge, faces[0])
@@ -435,10 +443,12 @@ def delete_face_clean(bm, face):
 
 
 def delete_vert_clean(bm, vert):
-    """Remove a vert and its faces, plus any of their edges and verts left unused."""
+    """Remove a vert and its faces, plus any of their edges and verts left unused. Faces hidden with H
+    stay, and then the vert does too."""
     for f in list(vert.link_faces):
-        delete_face_clean(bm, f)
-    if vert.is_valid:  # a dot, or one in a row of edges
+        if not f.hide:
+            delete_face_clean(bm, f)
+    if vert.is_valid and not vert.link_faces:  # a dot, or one in a row of edges
         bm.verts.remove(vert)
 
 

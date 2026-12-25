@@ -66,6 +66,7 @@ class TopoToolsMixin:
             f = self.bm.faces.new(uniq)
         except ValueError:
             return None
+        f.hide_set(False)  # its edges and verts too: next to a part that is hidden with H they can be
         self._orient(f)
         return f
 

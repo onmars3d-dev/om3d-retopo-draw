@@ -15,7 +15,7 @@ class TopoQuadMixin:
     # ------------------------------------------------------------ edge loops
     def _loop_info(self, e):
         """(edges, border, faces_to_remove) for the edge loop through e."""
-        if len(e.link_faces) == 2:
+        if len(e.link_faces) == 2 == len(core.seen_faces(e)):
             edges, _closed = core.edge_loop(e)
             return edges, False, []
         verts, closed = core.boundary_chain(e)
@@ -27,7 +27,7 @@ class TopoQuadMixin:
                 edges.append(x)
         faces = []
         for x in edges:
-            for f in x.link_faces:
+            for f in core.seen_faces(x):
                 if f not in faces:
                     faces.append(f)
         return edges, True, faces

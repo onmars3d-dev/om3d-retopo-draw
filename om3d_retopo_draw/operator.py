@@ -609,14 +609,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     # ------------------------------------------------------------ fill / delete
     def _fill(self, verts):
-        if not verts or not all(v.is_valid for v in verts):
+        if not verts or not all(v.is_valid for v in verts) or self._new_face(verts) is None:
             return
-        try:
-            f = self.bm.faces.new(verts)
-        except ValueError:
-            return
-        center = self.obj.matrix_world @ f.calc_center_median()
-        core.orient_face(f, self.obj.matrix_world, self._surface_normal(center))
         self._commit()
         self._undo_push("Fill quad")
 
