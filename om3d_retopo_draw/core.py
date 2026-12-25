@@ -5,6 +5,7 @@ Screen-space data is passed in as a dict {BMVert: Vector2}.
 """
 import itertools
 import math
+from collections import deque
 
 import bmesh
 from mathutils import Vector
@@ -48,6 +49,23 @@ def point_in_poly(p, poly):
                 inside = not inside
         j = i
     return inside
+
+
+def from_the_outside_in(verts):
+    """Go through these verts in such an order that each has neighbours that aren't among them, or that came
+    before it. Gives (vert, those neighbours). Where all that hangs together is in `verts` it has none."""
+    left = dict.fromkeys(verts)  # a set that keeps its order
+
+    def beside(v):
+        return [e.other_vert(v) for e in v.link_edges]
+    queue = deque(v for v in left if any(u not in left for u in beside(v)))
+    while queue:
+        v = queue.popleft()
+        if v in left:
+            del left[v]
+            yield v, [u for u in beside(v) if u not in left]
+            queue.extend(u for u in beside(v) if u in left)
+    yield from ((v, []) for v in left)
 
 
 def order_around_centroid(points):

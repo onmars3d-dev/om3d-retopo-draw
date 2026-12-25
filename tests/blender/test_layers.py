@@ -10,6 +10,7 @@ import bmesh
 import bpy
 
 import scenes
+from om3d_retopo_draw import conform
 from test_drag import Session
 
 GAP = 0.02      # between the two layers of a ball with a radius of 1 m
@@ -153,3 +154,38 @@ class ToolsOnTheInsideTest(ToolsTest):
 
     def reference(self):
         return bowl()
+
+
+class OtherToolsTest(LayersCase):
+    """The same after one of Blender's own tools, which leaves its new verts under the surface."""
+
+    def subdivide(self):
+        for v in self.session.bm.verts:
+            v.select = True
+        self.session.bm.select_flush(True)
+        bpy.ops.mesh.subdivide("EXEC_DEFAULT", True)
+        bpy.context.view_layer.update()
+
+    def test_keep_verts_on_surface(self):
+        self.quad(-60, 60)
+        self.subdivide()
+        self.session.move((200, 200))
+        self.assertOnTheLayer(9, 4)
+
+    def test_live_conform(self):
+        self.quad(-60, 60)
+        self.session.stop()
+        bpy.context.view_layer.update()
+        conform._pass()
+        self.subdivide()
+        conform._pass()
+        self.assertOnTheLayer(9, 4, bmesh.from_edit_mesh(bpy.context.object.data))
+
+
+class OtherToolsOnAJacketTest(OtherToolsTest):
+    reference = ToolsOnAJacketTest.reference
+
+
+class OtherToolsOnTheInsideTest(OtherToolsTest):
+    radius, looks = ToolsOnTheInsideTest.radius, ToolsOnTheInsideTest.looks
+    reference = ToolsOnTheInsideTest.reference

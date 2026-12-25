@@ -235,14 +235,11 @@ class Surface:
             return p
         return self.to_plane(best, axis)
 
-    def snap_keep_seam(self, world, axis):
-        """Nearest surface point; a point that is on the mirror plane stays on it.
+    def snap_keep_seam(self, world, axis, *ends):
+        """Nearest surface point, see snap; a point that is on the mirror plane stays on it.
         No view needed, so this is the one Live Conform uses."""
-        r = self.inv @ world
-        on_seam = axis is not None and abs(r[axis]) <= self.conform_eps
-        loc, _n, _i, _d = self.bvh.find_nearest(r)
-        if loc is None:
-            return world
+        on_seam = axis is not None and abs((self.inv @ world)[axis]) <= self.conform_eps
+        loc = self.inv @ self.snap(world, *ends)
         if on_seam:
             for _ in range(3):  # settle onto the surface while staying on the plane
                 loc = loc.copy()

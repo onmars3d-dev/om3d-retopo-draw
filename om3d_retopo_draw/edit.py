@@ -252,14 +252,12 @@ class TopoEditMixin:
         restored, self._restored = self._restored, set()
         if not self._keeping:
             return
-        mw = self.obj.matrix_world
-        inv = mw.inverted_safe()
-        moved = 0
+        off = []
         for v in self.bm.verts:
             if v.hide:
                 continue
-            loc, d = self.surface.nearest(mw @ v.co)
-            if loc is None or d <= self._surf_eps:
+            d = self._surface_dist(v)
+            if d is None or d <= self._surf_eps:
                 continue
             place = conform.key(v.co)
             if place in restored and place not in self._pulled:
@@ -267,10 +265,11 @@ class TopoEditMixin:
             if place in self._exempt:
                 continue
             self._pulled.add(place)
-            on_seam = self._mirror_on() and abs(self._plane_coord(mw @ v.co)) <= self._plane_eps
-            v.co = inv @ loc
+            off.append(v)
+        for v, beside in core.from_the_outside_in(off):
+            on_seam = self._mirror_on() and self._on_plane(v)
+            v.co = self._to_local(self._snap(self._to_world(v), *map(self._to_world, beside)))
             if on_seam:
                 self._mirror_fix(v, locked=True)
-            moved += 1
-        if moved:
+        if off:
             self._commit(topology=False)

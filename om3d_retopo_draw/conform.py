@@ -15,6 +15,7 @@ import bmesh
 import json
 
 import bpy
+from . import core
 from . import mods
 from . import surface
 from . import ties
@@ -89,18 +90,16 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     inv = mw.inverted_safe()
     exempt = _state["baseline"].get(obj.name, set()) if respect_baseline else set()
     was = pulled(obj, ref) if respect_baseline else set()  # a button has an undo step of its own
-    moved = 0
+    moved, off = 0, []
     for v in verts:
         if not v.is_valid or v.hide:
             continue
-        world = mw @ v.co
-        loc, d = sf.nearest(world)
-        if loc is None or d <= sf.conform_eps:
-            continue
-        place = key(v.co)
-        if place in exempt:
-            continue
-        target = sf.snap_keep_seam(world, axis)
+        loc, d = sf.nearest(mw @ v.co)
+        if loc is not None and d > sf.conform_eps and key(v.co) not in exempt:
+            off.append(v)
+    for v, beside in core.from_the_outside_in(off):
+        world, place = mw @ v.co, key(v.co)
+        target = sf.snap_keep_seam(world, axis, *(mw @ u.co for u in beside))
         # A vert held on the centre line can't always reach the surface. Once it is as
         # close as it gets, leave it: reporting it as moved would start another pass,
         # and another, for as long as the mesh is in Edit Mode.
