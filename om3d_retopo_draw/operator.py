@@ -61,13 +61,19 @@ def _tag_all(context):
 _SESSION = {"h_view": None, "h_px": None, "op": None}
 
 
+def _before_undo(_scene=None, _depsgraph=None):
+    if _SESSION["op"] is not None:
+        _SESSION["op"].strip_width = _SESSION["op"].settings.strip_width
+
+
 def _after_undo(_scene=None, _depsgraph=None):
     if _SESSION["op"] is not None:
         _SESSION["op"]._reconnect()
         _mark_dirty()
 
 
-HANDLERS = (("depsgraph_update_post", _mark_dirty), ("undo_post", _after_undo), ("redo_post", _after_undo))
+HANDLERS = (("depsgraph_update_post", _mark_dirty), ("undo_pre", _before_undo), ("redo_pre", _before_undo),
+            ("undo_post", _after_undo), ("redo_post", _after_undo))
 
 
 def _remove_handlers():
@@ -273,12 +279,13 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
 
     def _reconnect(self):
         """Blender's undo list also holds steps with the whole file, one for every time something was
-        made or deleted (Separate, or another add-on). Undo and redo past such a step replace the
-        scene and the mesh, so get them again."""
+        made or deleted (Separate, or another add-on), and from 5.3 on when Mirror was switched too.
+        Undo and redo past such a step replace the scene and the mesh, so get them again."""
         scene, obj = self.uids
         for s in bpy.data.scenes:
             if s.session_uid == scene:
                 self.settings = s.om3d_topo
+                self.settings.strip_width = self.strip_width  # set with the wheel, which is no undo step
         for o in bpy.data.objects:
             if o.session_uid == obj:
                 self.obj = o

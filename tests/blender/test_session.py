@@ -109,6 +109,48 @@ class MaximizedTest(SessionCase):
         self.assertIn("ended", "".join(self.session.reports))
 
 
+class StripWidthTest(SessionCase):
+    """Alt+wheel makes no undo step, so Ctrl+Z has to leave the width alone. When it goes back over a step
+    with the whole file, Blender brings back the scene as it was in the one before."""
+
+    def setUp(self):
+        super().setUp()
+        self.session.start()
+        self.session.click((0, 100))
+
+    def wheel(self):
+        for _ in range(5):
+            self.session.send("WHEELUPMOUSE", xy=(0, 0), alt=True)
+
+    def strip_and_back(self, width):
+        def state():
+            bm = self.session.bm
+            return bpy.context.scene.om3d_topo.strip_width, len(bm.verts), len(bm.faces)
+        self.session.drag((40, 0), (160, 0), alt=True)
+        self.assertEqual(state(), (width, 7, 2))
+        bpy.ops.ed.undo()
+        self.assertEqual(state(), (width, 1, 0))
+        bpy.ops.ed.redo()
+        self.assertEqual(state(), (width, 7, 2))
+        bpy.ops.ed.undo()
+
+    def test_after_something_new_was_made(self):
+        self.wheel()
+        bpy.data.images.new("Made by something else", 4, 4)
+        self.strip_and_back(71)
+        bpy.context.scene.om3d_topo.strip_width = 55    # the slider in the sidebar
+        bpy.data.images.new("Another one", 4, 4)
+        self.strip_and_back(55)
+
+    def test_after_going_back_over_mirror(self):
+        """Blender 5.3 also keeps the whole file when a modifier was added."""
+        bpy.ops.wm.context_set_value("EXEC_DEFAULT", True, data_path="scene.om3d_topo.mirror", value="True")
+        bpy.ops.ed.undo()
+        bpy.ops.ed.redo()
+        self.wheel()
+        self.strip_and_back(71)
+
+
 class ClearDotsTest(unittest.TestCase):
     def test_only_on_a_retopo_mesh(self):
         s = scenes.reset()
