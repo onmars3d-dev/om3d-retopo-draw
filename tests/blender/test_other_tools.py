@@ -3,6 +3,7 @@
 import bpy
 
 import scenes
+from om3d_retopo_draw import conform
 from test_session import SessionCase
 
 
@@ -36,6 +37,12 @@ class KeepOnSurfaceTest(SessionCase):
         self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
         bpy.context.view_layer.update()
         self.session.move((0, 0))
+
+    def leave(self):
+        """End the mode. In plain Edit Mode it's Live Conform that keeps verts on the surface."""
+        self.session.stop()
+        bpy.context.view_layer.update()
+        conform._pass()
 
     def test_a_vert_that_was_moved_off_it_goes_back(self):
         self.grab(1, -0.5)
@@ -108,3 +115,40 @@ class KeepOnSurfaceTest(SessionCase):
         bpy.context.view_layer.update()
         self.session.move((0, 0))
         self.assertEqual(self.off(), [])
+
+    def test_another_value_in_adjust_last_operation(self):
+        """Blender takes the tool back for that, and does it again with the new value."""
+        self.grab(1, -0.5)
+        self.session.move((0, 0))
+        self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
+        self.grab(1, -0.6)
+        self.session.move((0, 0))
+        self.assertEqual(self.off(), [])
+
+    def test_what_you_made_with_the_option_off_stays_after_you_leave_the_mode(self):
+        self.switch(False)
+        self.grab(1, -0.5)
+        self.session.move((0, 0))
+        self.leave()
+        self.grab(2, -0.5)
+        conform._pass()
+        self.assertEqual(self.off(), [1])
+
+    def test_ctrl_z_after_you_left_the_mode(self):
+        self.grab(1, -0.5)
+        self.session.move((0, 0))            # the mode puts it on the surface, after Blender's undo step
+        self.session.click((0, 120))
+        self.leave()
+        self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
+        bpy.context.view_layer.update()
+        conform._pass()
+        self.assertEqual((len(self.session.bm.verts), self.off()), (4, []))
+
+    def test_ctrl_z_back_to_before_the_mode_started(self):
+        self.leave()
+        self.grab(1, -0.5)
+        conform._pass()                      # and here Live Conform does
+        self.assertEqual(self.off(), [])
+        self.session.start()
+        self.undo()
+        self.assertEqual((len(self.session.bm.verts), self.off()), (4, []))

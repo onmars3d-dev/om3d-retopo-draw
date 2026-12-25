@@ -79,20 +79,92 @@ class SwitchedOffTest(ConformCase):
         self.assertEqual([tuple(v.co) for v in self.verts()], [(0, -1, 0), (0, 0, 1.5)])
 
 
-class OtherOperatorsTest(ConformCase):
-    """Live Conform waits for a tool that's at work on the mesh. An add-on that shows your keys on screen
-    keeps an operator running all the time too, but that one only listens."""
-
-    def drag_first_vert(self):
-        """G with one of Blender's tools, 0.3 m off the surface, and the check that comes after it.
+class ToolsCase(ConformCase):
+    def drag_first_vert(self, by=-0.3):
+        """G with one of Blender's tools, straight off the surface, and the check that comes after it.
         Returns where the vert is then."""
         for i, v in enumerate(self.verts()):
             v.select = i == 0
-        bpy.ops.transform.translate("EXEC_DEFAULT", True, value=(0, -0.3, 0))
+        bpy.ops.transform.translate("EXEC_DEFAULT", True, value=(0, by, 0))
         bpy.context.view_layer.update()
         self.assertTrue(bpy.app.timers.is_registered(conform._pass))
         conform._pass()
         return self.verts()[0].co.y
+
+
+class UndoTest(ToolsCase):
+    """Blender's undo steps are made before Live Conform puts a vert back, so it's off the surface in them.
+    Ctrl+Z has to show what was there, and what was left off the surface on purpose stays."""
+
+    def setUp(self):
+        super().setUp()
+        bpy.ops.ed.undo_push(message="Start")
+        self.tab()
+
+    def settle(self):
+        bpy.context.view_layer.update()
+        conform._pass()
+        self.retopo = bpy.data.objects["Retopo"]
+
+    def tab(self):
+        scenes.activate(self.retopo)
+        bpy.ops.object.editmode_toggle("EXEC_DEFAULT", True)
+        self.settle()
+
+    def switch(self, on):
+        bpy.ops.wm.context_set_value("EXEC_DEFAULT", True, data_path="scene.om3d_topo.live_conform", value=str(on))
+        self.settle()
+
+    def undo(self):
+        self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
+        self.settle()
+
+    def test_what_was_put_back_on_the_surface_is_there_again(self):
+        self.assertAlmostEqual(self.drag_first_vert(), -1.0, delta=0.02)
+        self.tab()
+        self.undo()
+        self.assertEqual(self.retopo.mode, "EDIT")
+        self.assertAlmostEqual(self.verts()[0].co.y, -1.0, delta=0.02)
+        self.assertAlmostEqual(self.verts()[1].co.z, 1.5, places=5)
+
+    def test_another_value_in_adjust_last_operation(self):
+        """Blender takes the tool back for that, and does it again with the new value."""
+        self.drag_first_vert()
+        self.assertEqual(bpy.ops.ed.undo(), {"FINISHED"})
+        self.retopo = bpy.data.objects["Retopo"]
+        self.assertAlmostEqual(self.drag_first_vert(-0.4), -1.0, delta=0.02)
+
+    def test_conform_selected_can_be_taken_back(self):
+        for i, v in enumerate(self.verts()):
+            v.select = i == 1
+        bpy.ops.om3d.conform_selected("EXEC_DEFAULT", True)
+        self.assertAlmostEqual(self.verts()[1].co.z, 1.0, delta=0.02)
+        self.undo()
+        self.assertAlmostEqual(self.verts()[1].co.z, 1.5, places=5)
+
+    def test_what_you_made_with_live_conform_off_stays(self):
+        self.switch(False)
+        for by in (-0.2, -0.3):
+            for i, v in enumerate(self.verts()):
+                v.select = i == 0
+            bpy.ops.transform.translate("EXEC_DEFAULT", True, value=(0, by, 0))
+            self.settle()
+        self.switch(True)
+        self.assertAlmostEqual(self.verts()[0].co.y, -1.5, places=5)
+        self.undo()                         # the option
+        self.undo()                         # the second G
+        self.assertAlmostEqual(self.verts()[0].co.y, -1.2, places=5)
+        self.switch(True)
+        self.assertAlmostEqual(self.verts()[0].co.y, -1.2, places=5)
+        self.verts()[0].co.y = -1.0         # by hand, back onto the surface
+        bmesh.update_edit_mesh(self.retopo.data)
+        self.settle()
+        self.assertAlmostEqual(self.drag_first_vert(), -1.0, delta=0.02)    # and from now on it works
+
+
+class OtherOperatorsTest(ToolsCase):
+    """Live Conform waits for a tool that's at work on the mesh. An add-on that shows your keys on screen
+    keeps an operator running all the time too, but that one only listens."""
 
     def test_an_operator_that_only_listens_does_not_switch_it_off(self):
         for start in ("in Object Mode", "in Edit Mode"):

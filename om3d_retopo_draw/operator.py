@@ -7,6 +7,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector
 
 from . import autosave
+from . import conform
 from . import core
 from . import draw
 from .tools import TopoToolsMixin, TOOL_STATES
@@ -63,7 +64,6 @@ _SESSION = {"h_view": None, "h_px": None, "op": None}
 def _after_undo(_scene=None, _depsgraph=None):
     if _SESSION["op"] is not None:
         _SESSION["op"]._reconnect()
-        _SESSION["op"]._undone = True
         _mark_dirty()
 
 
@@ -281,6 +281,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         for o in bpy.data.objects:
             if o.session_uid == obj:
                 self.obj = o
+                if o.mode == "EDIT":
+                    self._restored = {conform.key(v.co) for v in self.bm.verts}
 
     # ------------------------------------------------------------ helpers
     @property

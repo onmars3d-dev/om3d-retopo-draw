@@ -27,8 +27,10 @@ SNAP_KEYS = ("use_snap", "snap_elements", "use_snap_self", "use_snap_edit", "use
 SNAP_PROP = "om3d_snap_saved"  # scene: the user's own snapping settings while we override them
 
 _state = {
-    "baseline": {},      # object name -> rounded coords of verts that were already off the surface
+    "baseline": {},      # object name -> where its verts are that may stay off the surface, see key()
     "baseline_ref": {},  # object name -> session_uid of the reference with that surface
+    "pulled": {},        # mesh and reference -> where verts were before they went onto the surface, see pulled()
+    "restored": set(),   # where all verts are in the undo step that Ctrl+Z went back to, until the baseline is made
     "edit_obj": None,    # name of the object in Edit Mode at the last update
     "snap_saved": {},    # scene uid -> the user's own snapping settings there, restored when conform lets go
     "running": {},       # operator that is running -> when it showed up, see _tool_at_work
@@ -63,8 +65,16 @@ def _tool_at_work(context):
     return now in _state["running"].values()
 
 
-def _key(co):
+def key(co):
+    """A vert is known by where it is: its index, or a reference to it, doesn't outlive a tool or Ctrl+Z."""
     return (round(co.x, 5), round(co.y, 5), round(co.z, 5))
+
+
+def pulled(obj, ref):
+    """Where verts of this mesh were before Live Conform, or the mode, put them on the surface. Blender makes its
+    undo steps before that, so Ctrl+Z can show a vert there again, and then it has to go back onto the surface.
+    Whatever else is off the surface after Ctrl+Z was left there on purpose."""
+    return _state["pulled"].setdefault((obj.session_uid, ref.session_uid), set())
 
 
 def conform_verts(context, obj, verts, s=None, respect_baseline=False):
@@ -78,6 +88,7 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
     mw = obj.matrix_world.copy()
     inv = mw.inverted_safe()
     exempt = _state["baseline"].get(obj.name, set()) if respect_baseline else set()
+    was = pulled(obj, ref) if respect_baseline else set()  # a button has an undo step of its own
     moved = 0
     for v in verts:
         if not v.is_valid or v.hide:
@@ -86,7 +97,8 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
         loc, d = sf.nearest(world)
         if loc is None or d <= sf.conform_eps:
             continue
-        if exempt and _key(v.co) in exempt:
+        place = key(v.co)
+        if place in exempt:
             continue
         target = sf.snap_keep_seam(world, axis)
         # A vert held on the centre line can't always reach the surface. Once it is as
@@ -94,13 +106,15 @@ def conform_verts(context, obj, verts, s=None, respect_baseline=False):
         # and another, for as long as the mesh is in Edit Mode.
         if sf.local_distance(world, target) <= sf.conform_eps * 0.01:
             continue
+        was.add(place)
         v.co = inv @ target
         moved += 1
     return moved
 
 
-def _make_baseline(context, obj, s):
-    """Verts already off the surface when editing starts are left where they are."""
+def _make_baseline(context, obj, s, switched_on=False):
+    """Verts already off the surface when editing starts are left where they are, and so is what Ctrl+Z brings
+    back. Not a vert that we took from there: only when you switch Live Conform on, all of it is meant."""
     try:
         bm = bmesh.from_edit_mesh(obj.data)
     except Exception:
@@ -114,14 +128,22 @@ def _make_baseline(context, obj, s):
     for v in bm.verts:
         loc, d = sf.nearest(mw @ v.co)
         if loc is None or d > sf.conform_eps:
-            base.add(_key(v.co))
+            base.add(key(v.co))
+    if switched_on:
+        pulled(obj, ref).difference_update(base)
+    else:
+        base -= pulled(obj, ref)
+        if _state["restored"]:
+            # Adjust Last Operation goes back a step too, and then does the tool again: that has to be conformed
+            base &= _state["restored"]
+    _state["restored"] = set()
     _state["baseline"][obj.name], _state["baseline_ref"][obj.name] = base, ref.session_uid
 
 
 def _check_baseline(context, obj, s):
-    """Make the baseline when there is none, or when the mesh goes by another reference by now: all its
-    verts are off that surface, and without this they would be thrown onto it."""
-    if (obj.name not in _state["baseline"]
+    """Make the baseline when there is none, after Ctrl+Z, or when the mesh goes by another reference by now: all
+    its verts are off that surface, and without this they would be thrown onto it."""
+    if (obj.name not in _state["baseline"] or _state["restored"]
             or _state["baseline_ref"].get(obj.name) != reference_of(obj, s).session_uid):
         _make_baseline(context, obj, s)
 
@@ -207,9 +229,20 @@ def _after_undo(scene, _depsgraph=None):
     """Ctrl+Z takes the scene back and our note with it, in Edit Mode too from Blender 5.3 on. The
     snapping settings stay as they are, so what we know about them is still right."""
     _write_note(scene, _state["snap_saved"].get(scene.session_uid))
+    _state["restored"] = set()
+    context = bpy.context
+    s, obj = _settings(context), _edited(context)
+    if s is not None and s.live_conform and is_retopo(obj, s) and not _topo_running(context):
+        _state["restored"] = {key(v.co) for v in bmesh.from_edit_mesh(obj.data).verts}
+        _plan_pass()
 
 
 # ---------------------------------------------------------------- the deferred conform pass
+def _plan_pass():
+    if not bpy.app.timers.is_registered(_pass):
+        bpy.app.timers.register(_pass, first_interval=0.05)
+
+
 def _pass():
     context = bpy.context
     try:
@@ -256,20 +289,19 @@ def on_depsgraph(scene, depsgraph):
         s = _settings(context)
         obj = _edited(context)
         name = obj.name if obj is not None else None
-        # entering Edit Mode on a mesh: note which verts already sit off the surface. With the
-        # reference switched off that has to wait until it is back
-        if name != _state["edit_obj"]:
+        # entering Edit Mode on a mesh, or leaving Retopo Draw: note which verts already sit off the
+        # surface. With the reference switched off that has to wait until it is back
+        if name != _state["edit_obj"] or _topo_running(context):
             _state["edit_obj"] = name
             _state["baseline"].pop(name, None)
-        if s is not None and s.live_conform and is_retopo(obj, s):
+        if s is not None and s.live_conform and is_retopo(obj, s) and not _topo_running(context):
             _check_baseline(context, obj, s)
         _apply_snapping(context.scene, _snap_wanted(context) and not _topo_running(context))
         if obj is None or s is None or not s.live_conform or _topo_running(context) or not is_retopo(obj, s):
             return
         if not any(u.id.original == obj.data or u.id.original == obj for u in depsgraph.updates):
             return
-        if not bpy.app.timers.is_registered(_pass):
-            bpy.app.timers.register(_pass, first_interval=0.05)
+        _plan_pass()
     except Exception:
         import traceback
         traceback.print_exc()
@@ -279,13 +311,14 @@ def on_setting_changed(self, context):
     """Live Conform toggled: rebuild the baseline and switch Blender's snapping."""
     obj = _edited(context)
     if self.live_conform and is_retopo(obj, self):
-        _make_baseline(context, obj, self)
+        _make_baseline(context, obj, self, switched_on=True)
     _apply_snapping(context.scene, _snap_wanted(context) and not _topo_running(context))
 
 
 def reset_state():
     """A new file was loaded: nothing remembered about the old one applies any more."""
     _state["baseline"], _state["baseline_ref"] = {}, {}
+    _state["pulled"], _state["restored"] = {}, set()
     _state["edit_obj"] = None
     _state["running"] = {}
     _state["snap_saved"] = {}   # the new file's own stored copies (if any) are picked up later
@@ -430,7 +463,7 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
             self.report({"WARNING"}, surface.problem(context, ref))
             return {"CANCELLED"}
         bm = bmesh.from_edit_mesh(obj.data)
-        before = {_key(v.co) for v in bm.verts}  # element refs don't survive the bridge op
+        before = {key(v.co) for v in bm.verts}  # element refs don't survive the bridge op
         _state["busy"] = True
         try:
             try:
@@ -441,7 +474,7 @@ class OM3D_OT_bridge_conform(bpy.types.Operator):
                 return {"CANCELLED"}
             _tie(context, obj, ref)
             bm = bmesh.from_edit_mesh(obj.data)
-            new = [v for v in bm.verts if _key(v.co) not in before]
+            new = [v for v in bm.verts if key(v.co) not in before]
             n = conform_verts(context, obj, new, s)
             bmesh.update_edit_mesh(obj.data, loop_triangles=True, destructive=False)
         finally:

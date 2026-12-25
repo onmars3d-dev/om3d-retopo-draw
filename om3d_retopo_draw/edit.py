@@ -5,6 +5,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector
 from mathutils.geometry import intersect_line_plane, normal
 
+from . import conform
 from . import core
 from . import draw
 
@@ -216,29 +217,27 @@ class TopoEditMixin:
                     bm.verts.remove(v)
 
     # ------------------------------------------------------------ keep verts on the surface
-    def _surface_key(self, v):
-        return tuple(round(c, 5) for c in v.co)
-
     def _surface_dist(self, v):
         _loc, d = self.surface.nearest(self.obj.matrix_world @ v.co)
         return d
 
     def _surface_guard_init(self):
         self._surf_eps = self.surface.guard_eps
-        self._pulled = set()  # places we took a vert back from. Blender's undo steps can still have it there
+        self._pulled = conform.pulled(self.obj, self.ref)
         self._exempt_what_is_off()
 
     def _exempt_what_is_off(self):
         """Leave the verts alone that are off the surface now: when the mode starts, and when the option is
         switched on."""
         self._keeping = self.settings.snap_foreign
-        self._undone = False
+        self._restored = set()  # where all verts are in the undo step that Ctrl+Z went back to
         draw.EXTERNAL[0] = False
         self._exempt = set()
         for v in self.bm.verts:
             d = self._surface_dist(v)
             if d is None or d > self._surf_eps:
-                self._exempt.add(self._surface_key(v))
+                self._exempt.add(conform.key(v.co))
+        self._pulled -= self._exempt
 
     def _check_foreign(self):
         """Snap verts that another tool (knife, loop cut, grab...) left off the surface."""
@@ -250,7 +249,7 @@ class TopoEditMixin:
         if not draw.EXTERNAL[0]:
             return
         draw.EXTERNAL[0] = False
-        undone, self._undone = self._undone, False
+        restored, self._restored = self._restored, set()
         if not self._keeping:
             return
         mw = self.obj.matrix_world
@@ -262,12 +261,12 @@ class TopoEditMixin:
             loc, d = self.surface.nearest(mw @ v.co)
             if loc is None or d <= self._surf_eps:
                 continue
-            key = self._surface_key(v)
-            if undone and key not in self._pulled:
-                self._exempt.add(key)  # Ctrl+Z went back to something that was left off the surface
-            if key in self._exempt:
+            place = conform.key(v.co)
+            if place in restored and place not in self._pulled:
+                self._exempt.add(place)  # it was left off the surface
+            if place in self._exempt:
                 continue
-            self._pulled.add(key)
+            self._pulled.add(place)
             on_seam = self._mirror_on() and abs(self._plane_coord(mw @ v.co)) <= self._plane_eps
             v.co = inv @ loc
             if on_seam:

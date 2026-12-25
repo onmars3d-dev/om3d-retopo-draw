@@ -136,6 +136,16 @@ def camera_view(clip_start=0.1, view_distance=10.0):
                                  view_rotation=camera.matrix_world.to_quaternion(), lock_rotation=False)
 
 
+class WindowManager:
+    """bpy.context.window_manager for a Session, which Blender doesn't take for a running operator."""
+    windows = ()
+    om3d_topo_running = property(lambda self: bpy.context.window_manager.om3d_topo_running,
+                                 lambda self, on: setattr(bpy.context.window_manager, "om3d_topo_running", on))
+
+    def modal_handler_add(self, op):
+        pass
+
+
 class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
     """A running Retopo Draw session. send() plays one event, the way Blender does."""
 
@@ -144,9 +154,8 @@ class Session(*op_mod.OM3D_OT_retopo_draw.__mro__[1:5]):
         region = types.SimpleNamespace(type="WINDOW", x=0, y=0, width=W, height=H, data=front_view())
         self.view = types.SimpleNamespace(type="VIEW_3D", regions=[region], tag_redraw=lambda: None,
                                           spaces=types.SimpleNamespace(active=None))
-        wm = types.SimpleNamespace(om3d_topo_running=False, windows=[], modal_handler_add=lambda op: None)
         self.ctx = Context(area=self.view, screen=types.SimpleNamespace(areas=[self.view]),
-                           window_manager=wm, window=types.SimpleNamespace(modal_operators=[]))
+                           window_manager=WindowManager(), window=types.SimpleNamespace(modal_operators=[]))
 
     def report(self, kind, text):
         self.reports.append(text)
