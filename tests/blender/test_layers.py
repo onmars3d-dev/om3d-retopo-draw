@@ -241,6 +241,10 @@ class ToolsWithUnevenScaleTest(ToolsTest):
         return ref
 
 
+class CenterLineWithUnevenScaleTest(CenterLineTest):
+    reference = ToolsWithUnevenScaleTest.reference
+
+
 class ToolsOnTheInsideTest(ToolsTest):
     """On the inside of the helmet."""
     radius, looks = 1.0 - GAP, -1.0
