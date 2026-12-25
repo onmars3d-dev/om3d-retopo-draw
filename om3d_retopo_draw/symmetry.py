@@ -300,10 +300,12 @@ class TopoSymmetryMixin:
             seam = up and self._mirror_on() and all(self._on_plane(u) for u in e.verts)
             a, length, nv = e.verts[0], 1.0, None
             for t, v in sorted(ends, key=lambda end: -end[0]):  # towards a: e is always the piece that's left
+                co = v.co.copy()
+                if up:
+                    co = self._to_local(self._snap(self._to_world(v), *map(self._to_world, e.verts)))
                 if length - t > 1e-4:
                     e, nv = bmesh.utils.edge_split(e, a, t / length)
                     length = t
-                co = self._to_local(self._snap(self._to_world(v))) if up else v.co.copy()
                 bmesh.ops.pointmerge(bm, verts=[nv, v], merge_co=co)
                 if seam:
                     self._mirror_fix(nv, locked=True)

@@ -206,12 +206,17 @@ def find_fill_quad(bm, proj, mouse, radius, max_candidates=8, accept=None, visib
     return best
 
 
-def orient_face(face, obj_mw, surface_normal_world):
-    """Flip the face if it points into the reference surface."""
+def orient_face(face, obj_mw, surface_normal):
+    """Flip the face if it points into the reference surface. surface_normal: function giving the normal of the
+    surface next to a world point. The middle of a face is under the surface, and there the inside of a thin
+    wall can be nearer. So go by the corners, unless they don't agree: on the edge of a wall, for example."""
     face.normal_update()
     nmat = obj_mw.to_3x3().inverted_safe().transposed()
     n_world = (nmat @ face.normal).normalized()
-    if n_world.dot(surface_normal_world) < 0.0:
+    same_way = sum(n_world.dot(surface_normal(obj_mw @ v.co)) for v in face.verts)
+    if abs(same_way) < 0.5:
+        same_way = n_world.dot(surface_normal(obj_mw @ face.calc_center_median()))
+    if same_way < 0.0:
         face.normal_flip()
 
 

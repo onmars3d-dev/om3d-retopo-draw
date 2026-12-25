@@ -69,8 +69,7 @@ class TopoToolsMixin:
         return segs
 
     def _orient(self, f):
-        mw = self.obj.matrix_world
-        core.orient_face(f, mw, self._surface_normal(mw @ f.calc_center_median()))
+        core.orient_face(f, self.obj.matrix_world, self._surface_normal)
 
     def _new_face(self, verts):
         uniq = []

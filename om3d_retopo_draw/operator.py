@@ -364,8 +364,8 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         origin, direction = self._view_ray(co2d)
         return self.surface.ray(origin, direction)
 
-    def _snap(self, world):
-        return self.surface.snap(world)
+    def _snap(self, world, *ends):
+        return self.surface.snap(world, *ends)
 
     def _surface_normal(self, world):
         return self.surface.normal(world)
@@ -692,10 +692,9 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
                     bm.verts.remove(n)
             self._commit()
             return
-        mw = self.obj.matrix_world
         for f in ext["faces"]:
             if f.is_valid:
-                core.orient_face(f, mw, self._surface_normal(mw @ f.calc_center_median()))
+                self._orient(f)
         # new verts that snapped onto existing verts or edges while dragging merge into them
         self._snap_commit()
         bmesh.ops.weld_verts(bm, targetmap=still)
@@ -711,11 +710,14 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
             return
         seam = [self._mirror_on() and self._on_plane(a) and self._on_plane(b) for a, b in zip(A, B)]
         new = core.insert_loop(self.bm, edges, faces, A, B, t)
-        seam += [False] * (len(new) - len(seam))  # where the loop crosses itself
+        beside = [*zip(A, B)]
+        for v in new[len(A):]:  # where the loop crosses itself
+            beside.append([e.other_vert(v) for e in v.link_edges])
+            seam.append(False)
         mw = self.obj.matrix_world
         inv = mw.inverted_safe()
-        for v, on_seam in zip(new, seam):
-            v.co = inv @ self._snap(mw @ v.co)
+        for v, ends, on_seam in zip(new, beside, seam):
+            v.co = inv @ self._snap(mw @ v.co, *(mw @ end.co for end in ends))
             if on_seam:
                 self._mirror_fix(v, locked=True)
         self._commit()
@@ -741,7 +743,7 @@ class OM3D_OT_retopo_draw(TopoSymmetryMixin, TopoQuadMixin, TopoEditMixin, TopoT
         st = self._mirror_state(new.keys())
         for v, co in new.items():
             self.start_cos.setdefault(v, v.co.copy())
-            v.co = inv @ self._snap(mw @ co)
+            v.co = inv @ self._snap(mw @ co, mw @ v.co)
             locked, side = st.get(v, (False, 0.0))
             self._mirror_fix(v, locked=locked, side=side, near=False)
         self._commit(topology=False)

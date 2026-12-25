@@ -284,8 +284,9 @@ def resample(pts, count, closed):
 
 # ---------------------------------------------------------------- preview shapes
 # What Grid Fill, Bridge and Pen will build, as world-space points. They need the
-# reference only through two functions the caller passes in: snap(point) -> the nearest
-# point on the surface, and normal(point) -> the surface normal there.
+# reference only through two functions the caller passes in: snap(point, *ends) -> the nearest
+# point on the surface, on the same side of a thin wall as ends (points on the surface beside it),
+# and normal(point) -> the surface normal there.
 
 def grid_points(cos, span, offset, snap, passes=12):
     """Grid Fill over a closed border. Returns (grid, pts): grid is coons_grid()'s layout
@@ -302,6 +303,10 @@ def grid_points(cos, span, offset, snap, passes=12):
                 avg = (pts[u - 1][v] + pts[u + 1][v] + pts[u][v - 1] + pts[u][v + 1]) * 0.25
                 nxt[u][v] = snap(avg)
         pts = nxt
+    # and bring each point to the side of a thin wall that the border is on, from there inwards
+    for u in range(1, su):
+        for v in range(1, tv):
+            pts[u][v] = snap(pts[u][v], pts[u - 1][v], pts[u][v - 1])
     for ci, col in enumerate(grid):
         for vi, e in enumerate(col):
             if not isinstance(e, int):
@@ -315,7 +320,7 @@ def bridge_rows(A, B, rows, snap):
     out = [A]
     for j in range(1, rows):
         f = j / rows
-        out.append([snap(x.lerp(y, f)) for x, y in zip(A, B)])
+        out.append([snap(x.lerp(y, f), x, y) for x, y in zip(A, B)])
     out.append(B)
     return out
 
@@ -325,7 +330,9 @@ def pen_samples(ctrl, closed, segments, snap, normal, steps=12, before=None, aft
     Returns (curve, samples, spacing, side): the dense curve, the segment points, the
     distance between them, and at each point the unit direction across the stroke
     (along the surface)."""
-    curve = [snap(x) for x in catmull_rom(ctrl, closed, steps, before, after)]
+    around = [*ctrl, ctrl[0] if closed else ctrl[-1]]
+    curve = [snap(x, around[i // steps], around[i // steps + 1])
+             for i, x in enumerate(catmull_rom(ctrl, closed, steps, before, after))]
     samples = [snap(x) for x in resample(curve, segments if closed else segments + 1, closed)]
     spacing = polyline_length(samples, closed) / max(segments, 1)
     m = len(samples)
@@ -367,5 +374,5 @@ def pen_rings(samples, side, closed, rings, width, mode, sign, snap):
             off = r * w * sign
         else:
             off = -r * w * sign
-        rows.append([snap(s + sv * off) if off else s for s, sv in zip(samples, side)])
+        rows.append([snap(s + sv * off, s) if off else s for s, sv in zip(samples, side)])
     return rows, capped

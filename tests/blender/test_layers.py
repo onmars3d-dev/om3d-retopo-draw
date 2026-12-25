@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A reference with two layers close together: a helmet with a thin wall, a jacket over a shirt.
+
+A straight line between two verts on the outside runs under it, and so does the middle of a quad. On a thin
+wall that is soon nearer to the inside. What you make still has to stay on the outside, and look outwards.
+When you work on the inside of the wall it has to stay there."""
+import unittest
+
+import bmesh
+import bpy
+
+import scenes
+from test_drag import Session
+
+GAP = 0.02      # between the two layers of a ball with a radius of 1 m
+
+
+def ball(wall, gap=GAP):
+    """Two balls in one mesh. wall: the inner one is the inside of the outer one, so it looks inwards."""
+    outer, inner = scenes.sphere("Helmet", sub=5), scenes.sphere("Inside", radius=1.0 - gap, sub=5)
+    if wall:
+        inner.data.flip_normals()
+    inner.select_set(True)
+    scenes.activate(outer)
+    inner.select_set(True)
+    bpy.ops.object.join()
+    return outer
+
+
+def bowl():
+    """The far half of that ball. You look at the inside of it."""
+    ref = ball(wall=True)
+    bm = bmesh.new()
+    bm.from_mesh(ref.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < 0.1], context="VERTS")
+    bm.to_mesh(ref.data)
+    bm.free()
+    return ref
+
+
+class LayersCase(unittest.TestCase):
+    """On the outside of a helmet with a thin wall."""
+    radius, looks = 1.0, 1.0        # of the layer to work on, and 1 when it looks outwards
+
+    def reference(self):
+        return ball(wall=True)
+
+    def setUp(self):
+        self.s = scenes.reset()
+        self.s.reference = self.reference()
+        self.session = Session()
+        self.assertEqual(self.session.start(), {"RUNNING_MODAL"}, self.session.reports)
+
+    def tearDown(self):
+        self.session.stop()
+        scenes.mode("OBJECT")
+
+    def quad(self, left, right, bottom=-50, top=50):
+        for xy in ((left, bottom), (right, bottom), (right, top), (left, top)):
+            self.session.move(xy)
+            if self.session.hover_vert is None:
+                self.session.click(xy)
+        self.session.click(((left + right) / 2, (bottom + top) / 2), shift=True)
+
+    def assertOnTheLayer(self, verts, faces, mesh=None):
+        """So many verts and faces, all on the layer you work on and looking the same way."""
+        mesh = mesh or self.session.bm
+        self.assertEqual((len(mesh.verts), len(mesh.faces)), (verts, faces))
+        astray = [round(v.co.length, 3) for v in mesh.verts if abs(v.co.length - self.radius) > GAP / 4]
+        self.assertEqual(astray, [])
+        for f in mesh.faces:
+            f.normal_update()
+        turned = [f for f in mesh.faces if f.normal.dot(f.calc_center_median()) * self.looks < 0.0]
+        self.assertEqual(len(turned), 0, "faces look the wrong way")
+
+
+class ToolsTest(LayersCase):
+    def test_a_quad(self):
+        self.quad(-60, 60)
+        self.assertOnTheLayer(4, 1)
+
+    def test_extending_an_edge(self):
+        self.quad(-60, 60)
+        self.session.drag((60, 0), (150, 0), alt=True)
+        self.assertOnTheLayer(6, 2)
+
+    def test_a_quad_strip(self):
+        self.s.strip_width = 90
+        self.session.drag((-140, 0), (140, 0), steps=30, alt=True)
+        self.assertOnTheLayer(8, 3)
+
+    def test_an_inserted_loop(self):
+        self.quad(-80, 80)
+        self.session.click((0, 50), ctrl=True)
+        self.assertOnTheLayer(6, 2)
+
+    def test_an_edge_dropped_on_a_border(self):
+        self.quad(-100, 100, -100, 0)
+        self.quad(-20, 20, 40, 80)
+        self.session.drag((0, 40), (0, 0), steps=8)
+        self.assertOnTheLayer(8, 2)
+
+    def test_relax(self):
+        for left in (-90, 0):
+            self.quad(left, left + 90, -90, 0)
+            self.quad(left, left + 90, 0, 90)
+        self.session.drag((5, 5), (15, 5), steps=8, shift=True)
+        self.assertOnTheLayer(9, 4)
+
+    def test_grid_fill(self):
+        at = (-120, -60, 0, 60, 120)
+        for i, left in enumerate(at[:-1]):
+            for j, bottom in enumerate(at[:-1]):
+                if not (0 < i < 3 and 0 < j < 3):
+                    self.quad(left, at[i + 1], bottom, at[j + 1])
+        self.session.move((30, -60))
+        self.session.send("F", "PRESS", (30, -60))
+        self.assertEqual(self.session.state, "GRID")
+        self.session.send("RET")
+        self.assertOnTheLayer(25, 16)
+
+    def test_a_bridge(self):
+        self.quad(-140, -100)
+        self.quad(100, 140)
+        for x in (-100, 100):
+            self.session.move((x, 0))
+            self.session.send("B", "PRESS", (x, 0))
+        self.assertEqual(self.session.state, "BRIDGE")
+        self.session.send("RET")
+        self.assertOnTheLayer(10, 4)
+
+    def test_a_pen_strip(self):
+        self.session.send("D", "PRESS", (-140, 0))
+        self.session.drag((-140, 0), (140, 0), steps=30)
+        self.session.send("D", "RELEASE", (140, 0))
+        self.assertEqual(self.session.state, "PEN_EDIT")
+        while self.session.pen["segments"] > 3:
+            self.session.send("WHEELDOWNMOUSE", ctrl=True)
+        self.session.send("RET")
+        self.assertOnTheLayer(8, 3)
+
+
+class ToolsOnAJacketTest(ToolsTest):
+    """Over a shirt. Both look outwards."""
+
+    def reference(self):
+        return ball(wall=False)
+
+
+class ToolsOnTheInsideTest(ToolsTest):
+    """On the inside of the helmet."""
+    radius, looks = 1.0 - GAP, -1.0
+
+    def reference(self):
+        return bowl()

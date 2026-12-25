@@ -67,17 +67,51 @@ class Surface:
         loc, _n, _i, d = self.bvh.find_nearest(self.inv @ world)
         return (None, None) if loc is None else (self.mw @ loc, d)
 
-    def snap(self, world):
-        """The nearest point on the surface (the point itself when there is no surface)."""
-        loc, _d = self.nearest(world)
-        return world if loc is None else loc
+    def _at(self, world):
+        """(nearest surface point, surface normal there), or (None, None) when there is no surface."""
+        loc, n, _i, _d = self.bvh.find_nearest(self.inv @ world)
+        return (None, None) if loc is None else (self.mw @ loc, (self.nmat @ n).normalized())
+
+    def snap(self, world, *ends):
+        """The nearest point on the surface (the point itself when there is no surface).
+
+        ends: points on the surface next to `world`, such as the two verts of the edge that it is on. That edge
+        runs under a round surface, and then the inside of a thin wall can be nearer to it than the outside,
+        or the shirt than the jacket over it. With `ends` it stays on the side that they are on."""
+        near, near_out = self._at(world)
+        if near is None or not ends:
+            return world if near is None else near
+        ends = sorted(ends, key=lambda end: (end - world).length_squared)
+        place, out = self._walk(ends[0], world)
+        through = place - near
+        if abs(through.dot(near_out)) <= through.length * 0.8:
+            return near  # the same place, or one that isn't straight across a wall or a gap from it
+        # Another layer, then. Only believe that when it looks the same way as where this began, and when the way
+        # from the other end leads there too. With one end: when the way back leads to where this began.
+        first, first_out = self._at(ends[0])
+        if len(ends) > 1:
+            apart, up = self._walk(ends[1], world)[0] - place, out
+        else:
+            apart, up = self._walk(place, first)[0] - first, first_out
+        sure = (out.dot(first_out) > 0.0 and apart.length <= (world - first).length * 0.1
+                and abs(apart.dot(up)) <= through.length * 0.25)
+        return place if sure else near
+
+    def _walk(self, start, goal):
+        """Go along the surface from `start` until there's nowhere nearer to `goal`. Gives the point and the
+        surface normal there."""
+        place, out = self._at(start.lerp(goal, 0.02))
+        for step in range(1, 9):
+            before, towards = place, start.lerp(goal, min(step / 2, 1.0))
+            place, out = self._at(towards + out * out.dot(place - towards))  # as high as the surface is here
+            if step > 2 and (place - before).length < (goal - start).length * 1e-3:
+                break
+        return place, out
 
     def normal(self, world):
         """Surface normal at the point nearest to `world`."""
-        _loc, n, _i, _d = self.bvh.find_nearest(self.inv @ world)
-        if n is None:
-            return Vector((0.0, 0.0, 1.0))
-        return (self.nmat @ n).normalized()
+        _loc, n = self._at(world)
+        return Vector((0.0, 0.0, 1.0)) if n is None else n
 
     def ray(self, origin, direction):
         """First hit of a ray on the surface, or None."""

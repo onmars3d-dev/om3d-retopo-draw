@@ -5,6 +5,7 @@ import unittest
 from mathutils import Vector
 
 import scenes
+from test_layers import ball
 
 
 class RingCase(unittest.TestCase):
@@ -12,9 +13,12 @@ class RingCase(unittest.TestCase):
     INNER = [(-1, -1), (-1, 1), (1, 1), (1, -1)]
     OUTER, FACES, ABOVE = [], [], []
 
+    def reference(self):
+        return scenes.sphere("High", sub=6)
+
     def setUp(self):
         s = scenes.reset()
-        s.reference = scenes.sphere("High", sub=6)
+        s.reference = self.reference()
         on_sphere = [Vector((x * 0.2, -1.0, z * 0.2)).normalized() for x, z in self.INNER + self.OUTER]
         above = [on_sphere[i] * 1.2 for i in self.ABOVE]
         retopo = scenes.mesh("Retopo", on_sphere + above, self.FACES)
@@ -54,6 +58,13 @@ class CrossingRingTest(RingCase):
                     self.assertEqual([len(v.link_edges) for v in inside], [4] * 6)  # on 5 edges, and the crossing
                     self.assertTrue(all(f.normal.y < -0.5 and f.calc_area() > 0.0005 for f in bm.faces))
                     self.assertTrue(all(abs(v.co.length - 1.0) < 0.002 for v in bm.verts))
+
+
+class CrossingRingOnAThinWallTest(CrossingRingTest):
+    """The middle of a face, where the two cuts meet, is nearer to the inside of the wall than to the outside."""
+
+    def reference(self):
+        return ball(wall=True, gap=0.012)
 
 
 class ThirdFaceTest(RingCase):
