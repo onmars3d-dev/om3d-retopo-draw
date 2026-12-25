@@ -96,8 +96,9 @@ class LayersCase(unittest.TestCase):
         """So many verts and faces, all on the layer you work on and looking the same way."""
         mesh = mesh or self.session.bm
         self.assertEqual((len(mesh.verts), len(mesh.faces)), (verts, faces))
-        astray = [round(v.co.length, 3) for v in mesh.verts if abs(v.co.length - self.radius) > GAP / 4]
-        self.assertEqual(astray, [])
+        own = self.s.reference.matrix_world.inverted()  # there both layers are round, whatever the scale
+        heights = [(own @ v.co).length for v in mesh.verts]
+        self.assertEqual([round(h, 3) for h in heights if abs(h - self.radius) > GAP / 4], [])
         for f in mesh.faces:
             f.normal_update()
         turned = [f for f in mesh.faces if f.normal.dot(f.calc_center_median()) * self.looks < 0.0]
@@ -228,6 +229,16 @@ class ToolsOnAJacketTest(ToolsTest):
 
 class CenterLineOnAJacketTest(CenterLineTest):
     reference = ToolsOnAJacketTest.reference
+
+
+class ToolsWithUnevenScaleTest(ToolsTest):
+    """The helmet is scaled to twice its depth, and that isn't applied."""
+
+    def reference(self):
+        ref = ball(wall=True)
+        ref.scale.y = 2.0
+        bpy.context.view_layer.update()
+        return ref
 
 
 class ToolsOnTheInsideTest(ToolsTest):
