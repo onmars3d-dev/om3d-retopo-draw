@@ -11,12 +11,18 @@ import om3d_retopo_draw as addon
 import scenes
 from om3d_retopo_draw import conform
 
-WIDTH = 226  # of a panel's content when the sidebar is 280 px wide, at UI scale 1
+WIDTH = 224  # of a panel's content when the sidebar is 280 px wide, at Resolution Scale 1
+SCALES = 1.0, 1.25, 1.5, 2.0
+SPARE = 2.5  # Blender cuts a label off when it has 1.3 px to spare, and shows it with 3.7 (seen at scale 1.5)
 
 
 def pixels(text):
-    blf.size(0, 11)
-    return blf.dimensions(0, text)[0]
+    """The width of a text, at the scale where it needs the most room next to everything else."""
+    widths = []
+    for scale in SCALES:
+        blf.size(0, 11 * scale)
+        widths.append(blf.dimensions(0, text)[0] / scale)
+    return max(widths)
 
 
 class Layout:
@@ -48,7 +54,7 @@ class Layout:
         pass
 
     def label(self, text="", icon="NONE"):
-        self.parts.append((text, pixels(text) + 20 * (icon != "NONE")))
+        self.parts.append((text, pixels(text) + 20 * (icon != "NONE") + SPARE))
 
     def operator(self, idname, text=None, icon="NONE", **_look):
         if text is None:

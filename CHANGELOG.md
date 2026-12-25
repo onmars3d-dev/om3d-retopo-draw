@@ -87,7 +87,7 @@
 
 ### Panel and overlay
 
-- Every text in the OM3D tab is readable at the sidebar's default width. Reference, Conform Selected and half of the shortcut list were cut off. Conform Selected and Bridge Selected now sit one below the other, and the long shortcut texts are shorter.
+- Every text in the OM3D tab is readable at the sidebar's default width, also with a larger Resolution Scale. Reference, Conform Selected and half of the shortcut list were cut off. Conform Selected and Bridge Selected now sit one below the other, and the long shortcut texts are shorter.
 - The name of the mode at the top of the viewport and the hint under it follow Blender's Resolution Scale. Both had a fixed size, so at a scale of 2 the hint was only half as big as Blender's own text.
 - Outside Retopo Draw, turning off Show Overlays in a viewport now hides the retopo tint along with Blender's own overlays, so a clean look or a screenshot really is clean. While you draw, the tint stays.
 - Clearing Reference with Mirror on no longer makes the Retopo Overlay disappear from every retopo mesh. The mirrored half and the offset of the tint now come from each mesh's own Mirror and Surface Offset, so they're right with several retopo meshes in a scene.

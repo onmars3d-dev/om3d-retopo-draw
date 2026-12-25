@@ -220,7 +220,7 @@ class OM3D_PT_retopo_draw(bpy.types.Panel):
         s = context.scene.om3d_topo
         running = context.window_manager.om3d_topo_running
         col = self.layout.column()
-        split = col.split(factor=0.25, align=True)
+        split = col.split(factor=0.33, align=True)
         split.label(text="Reference")
         row = split.row(align=True)
         row.prop(s, "reference", text="")
